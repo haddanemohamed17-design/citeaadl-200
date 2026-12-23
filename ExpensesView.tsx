@@ -24,6 +24,12 @@ interface ExpensesViewProps {
   onToast: (msg: string) => void;
 }
 
+const normalizeDigits = (value: string): string =>
+  value
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776))
+    .replace(/[^\d]/g, "");
+
 export const ExpensesView: React.FC<ExpensesViewProps> = ({
   t,
   lang,
@@ -65,8 +71,16 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
       return;
     }
 
-    const num = Number(amount);
-    if (!description.trim() || !Number.isFinite(num) || num <= 0) {
+    const normalizedAmount = normalizeDigits(amount);
+    const num = Number(normalizedAmount);
+
+    if (!description.trim()) {
+      onToast("يرجى إدخال البيان أو الوصف");
+      return;
+    }
+
+    if (!Number.isFinite(num) || num <= 0) {
+      onToast("يرجى إدخال مبلغ صحيح أكبر من 0");
       return;
     }
 
@@ -123,6 +137,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
       {canEdit && showForm && (
         <form
           onSubmit={handleSubmit}
+          noValidate
           className="bg-white border border-[#e2e8f0] rounded-xl p-4 space-y-4"
         >
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -171,13 +186,14 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                 {t.expenses.amountLabel}
               </label>
               <input
-                type="number"
-                min="1"
-                step="10"
-                required
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9٠-٩]*"
+                dir="ltr"
                 value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                className="w-full h-10 px-3 rounded-lg border border-[#cbd5e1] text-sm"
+                onChange={(e) => setAmount(normalizeDigits(e.target.value))}
+                placeholder="2000"
+                className="w-full h-10 px-3 rounded-lg border border-[#cbd5e1] text-sm font-mono tabular-nums"
               />
             </div>
 
@@ -200,7 +216,6 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
             </label>
             <input
               type="text"
-              required
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               className="w-full h-10 px-3 rounded-lg border border-[#cbd5e1] text-sm"
@@ -293,16 +308,4 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                   <td colSpan={4} className="py-3 px-4">
                     {t.expenses.totalLabel}
                   </td>
-                  <td className="py-3 px-4 font-mono tabular-nums">
-                    {formatCurrency(activeTotal, lang)}
-                  </td>
-                  <td />
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-};
+                  <td className="py-3 px
