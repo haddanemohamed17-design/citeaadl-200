@@ -9,22 +9,22 @@ import {
   RefreshCw,
   Upload,
 } from "lucide-react";
-import { Dictionary } from "../i18n";
-import { getBuildingDisplayName } from "../store/useAppStore";
+import { Dictionary } from "./i18n";
+import { getBuildingDisplayName } from "./useAppStore";
 import {
   AppDatabase,
   BuildingData,
   GlobalSettings,
   Lang,
-} from "../types";
+} from "./types";
 import {
   BUILDING_IDS,
   computeAnnualSummary,
   computeBuildingMonthSummary,
   computeTotalsSummary,
-} from "../utils/finance";
-import { formatCurrency, formatMonthLabel } from "../utils/months";
-import { buildStatementWhatsAppMessage, buildWhatsAppUrl } from "../utils/whatsapp";
+} from "./finance";
+import { formatCurrency, formatMonthLabel } from "./months";
+import { buildStatementWhatsAppMessage, buildWhatsAppUrl } from "./whatsapp";
 
 interface StatementsViewProps {
   t: Dictionary;
