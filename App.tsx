@@ -28,7 +28,7 @@ import { SettingsView } from "./SettingsView";
 import { StatementsView } from "./StatementsView";
 import { useOnlineStatus } from "./usePWAInstall";
 import { TRANSLATIONS } from "./i18n";
-import { getBuildingDisplayName, useAppStore } from "./useAppStore";
+import { ACCOUNT_META, getBuildingDisplayName, useAppStore } from "./useAppStore";
 import { BuildingId, Lang, NavTab, ReceiptRecord } from "./types";
 import {
   BUILDING_IDS,
@@ -40,7 +40,16 @@ import {
 export default function App() {
   const store = useAppStore();
   const isOnline = useOnlineStatus();
-  const { db, authAccount, remembered, isAuthenticated, queueCount } = store;
+  const {
+    db,
+    roleAccounts,
+    selectedAccountId,
+    authAccount,
+    permissions,
+    remembered,
+    isAuthenticated,
+    queueCount,
+  } = store;
   const lang: Lang = db.lang;
   const t = TRANSLATIONS[lang];
 
@@ -65,7 +74,6 @@ export default function App() {
   const activeBuilding = db.buildings[db.selectedBuildingId];
   const activeMonth = db.settings.activeMonth;
 
-  // Compute all 5 buildings summaries for Dashboard & Alerts
   const summaries = useMemo(
     () => BUILDING_IDS.map((id) => computeBuildingMonthSummary(db.buildings[id], activeMonth, db.settings)),
     [db.buildings, activeMonth, db.settings]
@@ -83,16 +91,6 @@ export default function App() {
 
   const selectedAlerts = alertCounts[db.selectedBuildingId] || 0;
 
-  const currentRole = (authAccount as { role?: string } | null)?.role;
-  const assignedBuildingId = (authAccount as { buildingId?: BuildingId } | null)?.buildingId;
-  const canEditExpenses =
-    currentRole === "president"
-      ? false
-      : currentRole === "building_head"
-        ? assignedBuildingId === db.selectedBuildingId
-        : true;
-
-  // Keep active receipt modal fresh if cancelled while open
   useEffect(() => {
     if (!activeReceiptModal) return;
     const latest = db.buildings[activeReceiptModal.buildingId].receipts.find(
@@ -103,7 +101,6 @@ export default function App() {
     }
   }, [db.buildings, activeReceiptModal]);
 
-  // Isolated PDF print trigger
   const triggerPrint = useCallback((payload: PrintPayload) => {
     setPrintPayload(payload);
     window.setTimeout(() => {
@@ -171,14 +168,27 @@ export default function App() {
         t={t}
         lang={lang}
         onChangeLang={store.setLang}
+        roleAccounts={roleAccounts}
+        selectedAccountId={selectedAccountId}
         authAccount={authAccount}
-        prefill={store.getRememberedPlainForPrefill()}
-        rememberedEnabled={Boolean(remembered?.enabled)}
-        onSetup={store.setupAccount}
+        prefill={store.getRememberedPlainForPrefill(selectedAccountId)}
+        rememberedEnabled={Boolean(remembered?.enabled && remembered.accountId === selectedAccountId)}
+        onSelectAccount={store.selectAccount}
+        onSetupRoleAccount={store.setupRoleAccount}
         onSignIn={store.signIn}
       />
     );
   }
+
+  const isBuildingHead = authAccount?.role === "building_head";
+  const assignedBuildingId = authAccount?.assignedBuildingId;
+  const activeAccountLabel =
+    authAccount?.displayName ||
+    (lang === "fr"
+      ? ACCOUNT_META[selectedAccountId].labelFr
+      : lang === "en"
+        ? ACCOUNT_META[selectedAccountId].labelEn
+        : ACCOUNT_META[selectedAccountId].labelAr);
 
   const navItems: { id: NavTab; label: string; icon: typeof LayoutDashboard; badge?: number }[] = [
     { id: "dashboard", label: t.nav.dashboard, icon: LayoutDashboard },
@@ -197,15 +207,12 @@ export default function App() {
       <div className="no-print min-h-screen bg-[#f2f3f5] flex">
         {/* Desktop Sidebar */}
         <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 lg:start-0 bg-[#123a63] text-white z-30">
-          {/* Brand block */}
           <div className="px-5 py-5 border-b border-white/10">
             <div className="flex items-center gap-3">
               <img src="/icon.svg" alt={t.appName} className="w-10 h-10 rounded-xl shrink-0" />
               <div className="min-w-0">
                 <div className="font-bold text-base truncate">{t.appName}</div>
-                <div className="text-[11px] text-white/70 truncate">
-                  {lang === "ar" ? "حي عدل – ثنية الحد" : "AADL – Theniet El Had"}
-                </div>
+                <div className="text-[11px] text-white/70 truncate">{activeAccountLabel}</div>
               </div>
             </div>
           </div>
@@ -219,15 +226,19 @@ export default function App() {
             <div className="grid grid-cols-5 gap-1">
               {BUILDING_IDS.map((id) => {
                 const active = db.selectedBuildingId === id;
+                const locked = isBuildingHead && assignedBuildingId !== id;
                 return (
                   <button
                     key={id}
                     type="button"
+                    disabled={locked}
                     onClick={() => store.selectBuilding(id)}
                     className={`h-9 rounded-md text-xs font-bold font-mono tabular-nums transition-colors ${
                       active
                         ? "bg-white text-[#123a63]"
-                        : "bg-white/10 text-white hover:bg-white/20"
+                        : locked
+                          ? "bg-white/5 text-white/30 cursor-not-allowed"
+                          : "bg-white/10 text-white hover:bg-white/20"
                     }`}
                   >
                     {id}
@@ -297,7 +308,6 @@ export default function App() {
 
         {/* Main Content Area */}
         <div className="flex-1 flex flex-col min-w-0 lg:ps-64">
-          {/* Sticky Top Bar (compact h-14) */}
           <header className="sticky top-0 z-20 h-14 bg-white border-b border-[#dde2e8] px-4 sm:px-6 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <button
@@ -315,12 +325,12 @@ export default function App() {
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              {/* Mobile building quick switch */}
               <select
                 value={db.selectedBuildingId}
+                disabled={isBuildingHead}
                 onChange={(e) => store.selectBuilding(Number(e.target.value) as BuildingId)}
                 aria-label={t.common.building}
-                className="lg:hidden h-8 px-2 rounded-md border border-[#d1d7df] bg-[#f8fafc] text-xs font-semibold text-[#123a63]"
+                className="lg:hidden h-8 px-2 rounded-md border border-[#d1d7df] bg-[#f8fafc] text-xs font-semibold text-[#123a63] disabled:opacity-60"
               >
                 {BUILDING_IDS.map((id) => (
                   <option key={id} value={id}>
@@ -329,7 +339,6 @@ export default function App() {
                 ))}
               </select>
 
-              {/* Language selector */}
               <div className="inline-flex items-center bg-[#f2f3f5] rounded-lg p-0.5">
                 {(["ar", "fr", "en"] as Lang[]).map((code) => (
                   <button
@@ -347,7 +356,6 @@ export default function App() {
             </div>
           </header>
 
-          {/* Main Workspace */}
           <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7 pb-24 lg:pb-10">
             {activeTab === "dashboard" && (
               <BuildingsDashboard
@@ -414,7 +422,7 @@ export default function App() {
                 lang={lang}
                 building={activeBuilding}
                 activeMonth={activeMonth}
-                canEdit={canEditExpenses}
+                canEdit={permissions.canEditExpenses}
                 onAddExpense={store.addExpense}
                 onCancelExpense={store.cancelExpense}
                 onToast={showToast}
@@ -461,10 +469,7 @@ export default function App() {
         {/* Mobile Drawer */}
         {mobileMenuOpen && (
           <div className="fixed inset-0 z-50 lg:hidden flex">
-            <div
-              className="fixed inset-0 bg-black/45"
-              onClick={() => setMobileMenuOpen(false)}
-            />
+            <div className="fixed inset-0 bg-black/45" onClick={() => setMobileMenuOpen(false)} />
             <div className="relative w-72 max-w-[82vw] bg-[#123a63] text-white h-full flex flex-col shadow-xl">
               <div className="px-4 py-4 border-b border-white/10 flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
@@ -482,20 +487,26 @@ export default function App() {
 
               <div className="px-4 py-3 border-b border-white/10">
                 <div className="grid grid-cols-5 gap-1">
-                  {BUILDING_IDS.map((id) => (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => store.selectBuilding(id)}
-                      className={`h-9 rounded-md text-xs font-bold font-mono ${
-                        db.selectedBuildingId === id
-                          ? "bg-white text-[#123a63]"
-                          : "bg-white/10 text-white"
-                      }`}
-                    >
-                      {id}
-                    </button>
-                  ))}
+                  {BUILDING_IDS.map((id) => {
+                    const locked = isBuildingHead && assignedBuildingId !== id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        disabled={locked}
+                        onClick={() => store.selectBuilding(id)}
+                        className={`h-9 rounded-md text-xs font-bold font-mono ${
+                          db.selectedBuildingId === id
+                            ? "bg-white text-[#123a63]"
+                            : locked
+                              ? "bg-white/5 text-white/30 cursor-not-allowed"
+                              : "bg-white/10 text-white"
+                        }`}
+                      >
+                        {id}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -550,7 +561,7 @@ export default function App() {
           </div>
         )}
 
-        {/* Mobile Bottom Navigation Bar (5 concise destinations, compact height) */}
+        {/* Mobile Bottom Navigation Bar */}
         <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-[#dde2e8] grid grid-cols-5 pb-safe">
           {mobileTabs.map((tabId) => {
             const item = navItems.find((n) => n.id === tabId)!;
@@ -577,7 +588,7 @@ export default function App() {
           <ChangePasswordModal
             t={t}
             onClose={() => setShowChangePassword(false)}
-            onChangePassword={store.changePassword}
+            onChangePassword={(cur, next) => store.changePassword(cur, next, selectedAccountId)}
             onSuccessToast={showToast}
           />
         )}
@@ -590,6 +601,7 @@ export default function App() {
             onClose={() => setActiveReceiptModal(null)}
             onPrintReceipt={handlePrintReceipt}
             onCancelReceipt={(id, reason) => {
+              if (!permissions.canCancelReceipts) return;
               store.cancelReceipt(activeReceiptModal.buildingId, id, reason);
               showToast(t.receipts.statusCancelled);
             }}
@@ -597,7 +609,6 @@ export default function App() {
           />
         )}
 
-        {/* Offline Banner */}
         {!isOnline && (
           <div className="fixed bottom-16 lg:bottom-4 start-4 z-40 rounded-lg bg-[#b45309] text-white px-3.5 py-2 text-xs font-medium shadow-lg inline-flex items-center gap-2">
             <WifiOff className="w-3.5 h-3.5" />
@@ -605,7 +616,6 @@ export default function App() {
           </div>
         )}
 
-        {/* Toast */}
         {toast && (
           <div className="fixed top-16 end-4 z-50 rounded-lg bg-[#123a63] text-white px-4 py-2.5 text-xs font-semibold shadow-lg">
             {toast}
@@ -613,7 +623,6 @@ export default function App() {
         )}
       </div>
 
-      {/* Isolated Printable PDF Document */}
       <PrintDocument t={t} lang={lang} payload={printPayload} />
     </>
   );
