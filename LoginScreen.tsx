@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Building2, CheckCircle2, Eye, EyeOff, KeyRound, Lock, ShieldCheck, User } from "lucide-react";
-import { Dictionary } from "../i18n";
-import { AccountId, AuthAccount, Lang, RoleAccountsMap } from "../types";
+import { Dictionary } from "./i18n";
+import { AccountId, AuthAccount, Lang, RoleAccountsMap } from "./types";
 import { ACCOUNT_IDS, ACCOUNT_META } from "./useAppStore";
 import { PWAInstallButton } from "./PWAInstallButton";
 
