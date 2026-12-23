@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { CalendarDays, Check, CreditCard, Edit3, Search, X } from "lucide-react";
-import { Dictionary } from "../i18n";
-import { getBuildingDisplayName } from "../store/useAppStore";
+import { Dictionary } from "./i18n";
+import { getBuildingDisplayName } from "./useAppStore";
 import {
   Apartment,
   BuildingData,
@@ -9,13 +9,13 @@ import {
   GlobalSettings,
   Lang,
   ReceiptRecord,
-} from "../types";
+} from "./types";
 import {
   buildPaidMonthsIndex,
   buildPaymentAllocation,
   computeBuildingArrears,
-} from "../utils/finance";
-import { formatCurrency, formatMonthLabel, listYearMonths, parseYearMonth } from "../utils/months";
+} from "./finance";
+import { formatCurrency, formatMonthLabel } from "./months";
 
 interface ResidentsViewProps {
   t: Dictionary;
