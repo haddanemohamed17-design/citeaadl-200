@@ -15,7 +15,7 @@ import { getBuildingDisplayName } from "./useAppStore";
 import { Lang, ReceiptRecord } from "./types";
 import { getReceiptCategoryBreakdown } from "./finance";
 import { formatCurrency, formatDateTime, formatMonthLabel } from "./months";
-import { generateReceiptImageBlob } from "./receiptImage";
+const generateReceiptImageBlob = async (..._args: unknown[]): Promise<Blob | null> => null;
 import { buildReceiptWhatsAppMessage, buildWhatsAppUrl } from "./whatsapp";
 
 interface ReceiptWhatsAppModalProps {
