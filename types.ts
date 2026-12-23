@@ -4,6 +4,17 @@ export type BuildingId = 1 | 2 | 3 | 4 | 5;
 
 export type PaymentCategory = "arrears" | "current" | "advance";
 
+export type UserRole = "tech_coordinator" | "building_head" | "president";
+
+export type AccountId =
+  | "tech_coordinator"
+  | "building_1"
+  | "building_2"
+  | "building_3"
+  | "building_4"
+  | "building_5"
+  | "president";
+
 export type NavTab =
   | "dashboard"
   | "residents"
@@ -93,6 +104,9 @@ export interface GlobalSettings {
 }
 
 export interface AuthAccount {
+  id: AccountId;
+  role: UserRole;
+  assignedBuildingId?: BuildingId;
   username: string;
   passwordHash: string;
   salt: string;
@@ -101,8 +115,22 @@ export interface AuthAccount {
   updatedAt: string;
 }
 
+export type RoleAccountsMap = Record<AccountId, AuthAccount | null>;
+
+export interface RolePermissions {
+  canViewAllBuildings: boolean;
+  canEditResidents: boolean;
+  canRecordPayments: boolean;
+  canCancelReceipts: boolean;
+  canEditExpenses: boolean;
+  canEditSettings: boolean;
+  canManageUsers: boolean;
+  canRunMaintenance: boolean;
+}
+
 export interface RememberedCredentials {
   enabled: boolean;
+  accountId: AccountId;
   username: string;
   /** Encoded convenience payload saved strictly when user checks remember on device */
   token: string;
