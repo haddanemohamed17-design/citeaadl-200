@@ -226,9 +226,9 @@ export default function App() {
 
   return (
     <>
-      <div className="no-print min-h-screen bg-[#f2f3f5] flex">
+      <div className="no-print min-h-screen bg-[#f4f6f9] flex">
         {/* Desktop Sidebar */}
-        <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 lg:start-0 bg-[#123a63] text-white z-30">
+        <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 lg:start-0 bg-[#0f2942] text-white z-30">
           <div className="px-5 py-5 border-b border-white/10">
             <div className="flex items-center gap-3">
               <img src="/icon.svg" alt={t.appName} className="w-10 h-10 rounded-xl shrink-0" />
@@ -257,7 +257,7 @@ export default function App() {
                     onClick={() => store.selectBuilding(id)}
                     className={`h-9 rounded-md text-xs font-bold font-mono tabular-nums transition-colors ${
                       active
-                        ? "bg-white text-[#123a63]"
+                        ? "bg-white text-[#0f2942]"
                         : locked
                           ? "bg-white/5 text-white/30 cursor-not-allowed"
                           : "bg-white/10 text-white hover:bg-white/20"
@@ -282,7 +282,7 @@ export default function App() {
                   onClick={() => handleNavigate(item.id)}
                   className={`w-full px-3.5 py-2.5 rounded-lg text-sm font-medium flex items-center justify-between transition-colors whitespace-nowrap ${
                     active
-                      ? "bg-white text-[#123a63] font-semibold"
+                      ? "bg-white text-[#0f2942] font-semibold"
                       : "text-white/85 hover:bg-white/10 hover:text-white"
                   }`}
                 >
@@ -336,12 +336,12 @@ export default function App() {
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
                 aria-label="Menu"
-                className="lg:hidden p-2 -ms-2 rounded-lg text-[#123a63] hover:bg-[#f2f3f5]"
+                className="lg:hidden p-2 -ms-2 rounded-lg text-[#0f2942] hover:bg-[#f2f3f5]"
               >
                 <Menu className="w-5 h-5" />
               </button>
 
-              <span className="font-bold text-sm text-[#123a63] whitespace-nowrap truncate">
+              <span className="font-bold text-sm text-[#0f2942] whitespace-nowrap truncate">
                 {getBuildingDisplayName(db.selectedBuildingId, lang)} · {activeMonth}
               </span>
             </div>
@@ -352,7 +352,7 @@ export default function App() {
                 disabled={isBuildingHead}
                 onChange={(e) => store.selectBuilding(Number(e.target.value) as BuildingId)}
                 aria-label={t.common.building}
-                className="lg:hidden h-8 px-2 rounded-md border border-[#d1d7df] bg-[#f8fafc] text-xs font-semibold text-[#123a63] disabled:opacity-60"
+                className="lg:hidden h-8 px-2 rounded-md border border-[#d1d7df] bg-[#f8fafc] text-xs font-semibold text-[#0f2942] disabled:opacity-60"
               >
                 {BUILDING_IDS.map((id) => (
                   <option key={id} value={id}>
@@ -368,7 +368,7 @@ export default function App() {
                     type="button"
                     onClick={() => store.setLang(code)}
                     className={`px-2 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap ${
-                      lang === code ? "bg-white text-[#123a63] shadow-sm" : "text-[#4b5563]"
+                      lang === code ? "bg-white text-[#0f2942] shadow-sm" : "text-[#4b5563]"
                     }`}
                   >
                     {code === "ar" ? "ع" : code.toUpperCase()}
@@ -494,7 +494,7 @@ export default function App() {
         {mobileMenuOpen && (
           <div className="fixed inset-0 z-50 lg:hidden flex">
             <div className="fixed inset-0 bg-black/45" onClick={() => setMobileMenuOpen(false)} />
-            <div className="relative w-72 max-w-[82vw] bg-[#123a63] text-white h-full flex flex-col shadow-xl">
+            <div className="relative w-72 max-w-[82vw] bg-[#0f2942] text-white h-full flex flex-col shadow-xl">
               <div className="px-4 py-4 border-b border-white/10 flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
                   <img src="/icon.svg" alt={t.appName} className="w-8 h-8 rounded-lg" />
@@ -521,7 +521,7 @@ export default function App() {
                         onClick={() => store.selectBuilding(id)}
                         className={`h-9 rounded-md text-xs font-bold font-mono ${
                           db.selectedBuildingId === id
-                            ? "bg-white text-[#123a63]"
+                            ? "bg-white text-[#0f2942]"
                             : locked
                               ? "bg-white/5 text-white/30 cursor-not-allowed"
                               : "bg-white/10 text-white"
@@ -544,7 +544,7 @@ export default function App() {
                       type="button"
                       onClick={() => handleNavigate(item.id)}
                       className={`w-full px-3 py-2.5 rounded-lg text-sm font-medium flex items-center justify-between ${
-                        active ? "bg-white text-[#123a63] font-semibold" : "text-white/90"
+                        active ? "bg-white text-[#0f2942] font-semibold" : "text-white/90"
                       }`}
                     >
                       <span className="flex items-center gap-2.5">
@@ -597,7 +597,7 @@ export default function App() {
                 type="button"
                 onClick={() => handleNavigate(tabId)}
                 className={`h-14 flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${
-                  active ? "text-[#123a63]" : "text-[#6b7280]"
+                  active ? "text-[#0f2942]" : "text-[#6b7280]"
                 }`}
               >
                 <Icon className="w-5 h-5" />
@@ -650,7 +650,7 @@ export default function App() {
         )}
 
         {toast && (
-          <div className="fixed top-16 end-4 z-50 rounded-lg bg-[#123a63] text-white px-4 py-2.5 text-xs font-semibold shadow-lg">
+          <div className="fixed top-16 end-4 z-50 rounded-lg bg-[#0f2942] text-white px-4 py-2.5 text-xs font-semibold shadow-lg">
             {toast}
           </div>
         )}
