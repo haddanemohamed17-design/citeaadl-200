@@ -3,13 +3,14 @@ import { Ban, Plus, Wallet } from "lucide-react";
 import { Dictionary } from "./i18n";
 import { getBuildingDisplayName } from "./useAppStore";
 import { BuildingData, BuildingId, ExpenseRecord, Lang } from "./types";
-import { formatCurrency, formatMonthLabel } from "./months";
+import { formatCurrency, formatMonthLabel } from "./format";
 
 interface ExpensesViewProps {
   t: Dictionary;
   lang: Lang;
   building: BuildingData;
   activeMonth: string;
+  canEdit?: boolean;
   onAddExpense: (params: {
     buildingId: BuildingId;
     month: string;
@@ -28,13 +29,16 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
   lang,
   building,
   activeMonth,
+  canEdit = true,
   onAddExpense,
   onCancelExpense,
   onToast,
 }) => {
   const [showForm, setShowForm] = useState(false);
   const [date, setDate] = useState(`${activeMonth}-01`);
-  const [category, setCategory] = useState<ExpenseRecord["category"]>("electricity");
+  const [category, setCategory] = useState<ExpenseRecord["category"]>(
+    "electricity" as ExpenseRecord["category"]
+  );
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
   const [beneficiary, setBeneficiary] = useState("");
@@ -43,29 +47,39 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
     setDate(`${activeMonth}-01`);
   }, [activeMonth]);
 
-  const monthExpenses = useMemo(
-    () => building.expenses.filter((e) => e.month === activeMonth),
-    [building.expenses, activeMonth]
-  );
+  const monthExpenses = useMemo(() => {
+    const list = Array.isArray(building?.expenses) ? building.expenses : [];
+    return list.filter((e) => e.month === activeMonth);
+  }, [building?.expenses, activeMonth]);
 
-  const activeTotal = useMemo(
-    () => monthExpenses.filter((e) => e.status === "active").reduce((s, e) => s + e.amount, 0),
-    [monthExpenses]
-  );
+  const activeTotal = useMemo(() => {
+    return monthExpenses
+      .filter((e) => e.status === "active")
+      .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+  }, [monthExpenses]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canEdit) {
+      onToast(t.common?.readOnly || "صلاحية القراءة فقط");
+      return;
+    }
+
     const num = Number(amount);
-    if (!description.trim() || !Number.isFinite(num) || num <= 0) return;
+    if (!description.trim() || !Number.isFinite(num) || num <= 0) {
+      return;
+    }
+
     onAddExpense({
       buildingId: building.id,
       month: date.slice(0, 7) || activeMonth,
       date,
       category,
-      description,
+      description: description.trim(),
       amount: num,
-      beneficiary,
+      beneficiary: beneficiary.trim(),
     });
+
     setDescription("");
     setAmount("");
     setBeneficiary("");
@@ -73,37 +87,47 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
     onToast(t.settings.savedToast);
   };
 
+  const categoryEntries = useMemo(() => {
+    const raw = (t.expenses as Record<string, unknown>) || {};
+    const categories = (raw.categories || raw.category || {}) as Record<string, string>;
+    return Object.entries(categories);
+  }, [t.expenses]);
+
   return (
     <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-[#123a63]">{t.expenses.title}</h1>
-          <p className="text-xs text-[#5c6877] mt-1">
-            {getBuildingDisplayName(building.id, lang)} · {formatMonthLabel(activeMonth, lang)} ·{" "}
-            <span className="font-mono tabular-nums font-semibold text-[#b91c1c]">
+          <h1 className="text-2xl font-bold text-[#0f172a]">
+            {t.expenses.title} · {formatMonthLabel(activeMonth, lang)}
+          </h1>
+          <p className="text-xs text-[#5c6877]">
+            {getBuildingDisplayName(building.id, lang)} —{" "}
+            <span className="font-mono tabular-nums">
               {formatCurrency(activeTotal, lang)}
             </span>
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowForm((v) => !v)}
-          className="h-10 px-4 rounded-lg bg-[#123a63] hover:bg-[#0c2845] text-white text-xs font-semibold inline-flex items-center gap-1.5 self-start sm:self-auto"
-        >
-          <Plus className="w-4 h-4" />
-          <span>{t.expenses.addExpense}</span>
-        </button>
+        {canEdit && (
+          <button
+            type="button"
+            onClick={() => setShowForm((v) => !v)}
+            className="h-10 px-4 rounded-lg bg-[#1e3a5f] text-white text-sm font-medium inline-flex items-center gap-2"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{t.expenses.addExpense}</span>
+          </button>
+        )}
       </div>
 
-      {showForm && (
+      {canEdit && showForm && (
         <form
           onSubmit={handleSubmit}
-          className="bg-white border border-[#dde2e8] rounded-xl p-5 space-y-4"
+          className="bg-white border border-[#e2e8f0] rounded-xl p-4 space-y-4"
         >
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-[#374151] mb-1">
+              <label className="block text-xs font-medium text-[#334155] mb-1">
                 {t.expenses.dateLabel}
               </label>
               <input
@@ -111,29 +135,39 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
                 required
-                className="w-full h-10 px-3 rounded-lg border border-[#d1d7df] font-mono text-sm focus:outline-none focus:border-[#123a63]"
+                className="w-full h-10 px-3 rounded-lg border border-[#cbd5e1] text-sm"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#374151] mb-1">
+              <label className="block text-xs font-medium text-[#334155] mb-1">
                 {t.expenses.categoryLabel}
               </label>
               <select
                 value={category}
-                onChange={(e) => setCategory(e.target.value as ExpenseRecord["category"])}
-                className="w-full h-10 px-3 rounded-lg border border-[#d1d7df] bg-white text-sm focus:outline-none focus:border-[#123a63]"
+                onChange={(e) =>
+                  setCategory(e.target.value as ExpenseRecord["category"])
+                }
+                className="w-full h-10 px-3 rounded-lg border border-[#cbd5e1] text-sm bg-white"
               >
-                {Object.entries(t.expenses.categories).map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
+                {categoryEntries.length > 0 ? (
+                  categoryEntries.map(([key, label]) => (
+                    <option key={key} value={key}>
+                      {label}
+                    </option>
+                  ))
+                ) : (
+                  <>
+                    <option value="electricity">كهرباء</option>
+                    <option value="maintenance">صيانة</option>
+                    <option value="supplies">مستلزمات ومقتنيات</option>
+                  </>
+                )}
               </select>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#374151] mb-1">
+              <label className="block text-xs font-medium text-[#334155] mb-1">
                 {t.expenses.amountLabel}
               </label>
               <input
@@ -143,25 +177,25 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                 required
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
-                className="w-full h-10 px-3 rounded-lg border border-[#d1d7df] font-mono tabular-nums text-sm focus:outline-none focus:border-[#123a63]"
+                className="w-full h-10 px-3 rounded-lg border border-[#cbd5e1] text-sm"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#374151] mb-1">
+              <label className="block text-xs font-medium text-[#334155] mb-1">
                 {t.expenses.beneficiaryLabel}
               </label>
               <input
                 type="text"
                 value={beneficiary}
                 onChange={(e) => setBeneficiary(e.target.value)}
-                className="w-full h-10 px-3 rounded-lg border border-[#d1d7df] text-sm focus:outline-none focus:border-[#123a63]"
+                className="w-full h-10 px-3 rounded-lg border border-[#cbd5e1] text-sm"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#374151] mb-1">
+            <label className="block text-xs font-medium text-[#334155] mb-1">
               {t.expenses.descriptionLabel}
             </label>
             <input
@@ -169,7 +203,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
               required
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="w-full h-10 px-3 rounded-lg border border-[#d1d7df] text-sm focus:outline-none focus:border-[#123a63]"
+              className="w-full h-10 px-3 rounded-lg border border-[#cbd5e1] text-sm"
             />
           </div>
 
@@ -177,13 +211,13 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
             <button
               type="button"
               onClick={() => setShowForm(false)}
-              className="px-4 py-2 rounded-lg border border-[#d1d7df] text-xs font-semibold text-[#374151]"
+              className="px-4 py-2 rounded-lg border border-[#cbd5e1] text-sm"
             >
               {t.common.cancel}
             </button>
             <button
               type="submit"
-              className="px-4 py-2 rounded-lg bg-[#123a63] hover:bg-[#0c2845] text-white text-xs font-semibold"
+              className="px-4 py-2 rounded-lg bg-[#1e3a5f] text-white text-sm font-bold"
             >
               {t.expenses.saveExpense}
             </button>
@@ -191,67 +225,75 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
         </form>
       )}
 
-      <div className="bg-white border border-[#dde2e8] rounded-xl overflow-hidden">
+      <div className="bg-white border border-[#e2e8f0] rounded-xl overflow-hidden">
         {monthExpenses.length === 0 ? (
           <div className="p-10 text-center space-y-2">
-            <Wallet className="w-9 h-9 text-[#9ca3af] mx-auto" />
-            <div className="text-sm font-bold text-[#111827]">{t.expenses.emptyTitle}</div>
-            <p className="text-xs text-[#5c6877] max-w-md mx-auto">{t.expenses.emptySubtitle}</p>
+            <Wallet className="w-9 h-9 mx-auto text-[#5c6877]" />
+            <div className="text-sm font-bold text-[#0f172a]">
+              {t.expenses.emptyTitle || "لا توجد مصاريف مسجلة"}
+            </div>
+            <p className="text-xs text-[#5c6877]">
+              {t.expenses.emptySubtitle || "يمكنك إضافة فاتورة كهرباء أو صيانة أو مقتنيات."}
+            </p>
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm border-collapse min-w-[680px]">
+            <table className="w-full text-sm">
               <thead>
-                <tr className="bg-[#f8fafc] border-b border-[#eaedf2] text-xs font-semibold text-[#4b5563]">
-                  <th className="py-3 px-4 text-start">{t.expenses.dateLabel}</th>
-                  <th className="py-3 px-4 text-start">{t.expenses.categoryLabel}</th>
-                  <th className="py-3 px-4 text-start">{t.expenses.descriptionLabel}</th>
-                  <th className="py-3 px-4 text-start">{t.expenses.beneficiaryLabel}</th>
-                  <th className="py-3 px-4 text-end">{t.expenses.amountLabel}</th>
-                  <th className="py-3 px-4 text-end">{t.common.actions}</th>
+                <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-right">
+                  <th className="py-3 px-4">{t.expenses.dateLabel}</th>
+                  <th className="py-3 px-4">{t.expenses.categoryLabel}</th>
+                  <th className="py-3 px-4">{t.expenses.descriptionLabel}</th>
+                  <th className="py-3 px-4">{t.expenses.beneficiaryLabel}</th>
+                  <th className="py-3 px-4">{t.expenses.amountLabel}</th>
+                  <th className="py-3 px-4">{t.common.actions || "إجراء"}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#eef1f5]">
-                {monthExpenses.map((e) => (
-                  <tr
-                    key={e.id}
-                    className={e.status === "cancelled" ? "bg-[#fef2f2]/40 text-[#6b7280]" : "hover:bg-[#f8fafc]"}
-                  >
-                    <td className="py-3 px-4 font-mono tabular-nums text-xs">{e.date}</td>
-                    <td className="py-3 px-4 text-xs font-medium">{t.expenses.categories[e.category]}</td>
-                    <td className="py-3 px-4 font-medium text-[#111827]">{e.description}</td>
-                    <td className="py-3 px-4 text-xs text-[#5c6877]">{e.beneficiary || "—"}</td>
-                    <td
-                      className={`py-3 px-4 text-end font-mono tabular-nums font-bold ${
-                        e.status === "cancelled" ? "line-through text-[#9ca3af]" : "text-[#b91c1c]"
-                      }`}
+              <tbody className="divide-y divide-[#e2e8f0]">
+                {monthExpenses.map((expense) => {
+                  const isCancelled = expense.status === "cancelled";
+                  return (
+                    <tr
+                      key={expense.id}
+                      className={isCancelled ? "bg-[#fff5f5] opacity-70" : ""}
                     >
-                      {formatCurrency(e.amount, lang)}
-                    </td>
-                    <td className="py-3 px-4 text-end">
-                      {e.status === "active" ? (
-                        <button
-                          type="button"
-                          onClick={() => onCancelExpense(building.id, e.id)}
-                          title={t.expenses.cancelExpense}
-                          className="p-1.5 rounded-lg border border-[#fecaca] text-[#b91c1c] hover:bg-[#fef2f2]"
-                        >
-                          <Ban className="w-3.5 h-3.5" />
-                        </button>
-                      ) : (
-                        <span className="text-xs font-semibold text-[#b91c1c]">
-                          {t.receipts.statusCancelled}
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-
-                <tr className="bg-[#edf2f7] font-bold text-[#123a63]">
+                      <td className="py-3 px-4 font-mono text-xs">{expense.date}</td>
+                      <td className="py-3 px-4">{expense.category}</td>
+                      <td className="py-3 px-4">{expense.description}</td>
+                      <td className="py-3 px-4">{expense.beneficiary || "-"}</td>
+                      <td
+                        className={`py-3 px-4 font-mono tabular-nums ${
+                          isCancelled ? "line-through text-[#991b1b]" : "font-semibold"
+                        }`}
+                      >
+                        {formatCurrency(expense.amount, lang)}
+                      </td>
+                      <td className="py-3 px-4">
+                        {canEdit && expense.status === "active" ? (
+                          <button
+                            type="button"
+                            onClick={() => onCancelExpense(building.id, expense.id)}
+                            title={t.expenses.cancelExpense}
+                            className="p-1.5 rounded-lg text-[#b91c1c] hover:bg-[#fee2e2]"
+                          >
+                            <Ban className="w-3.5 h-3.5" />
+                          </button>
+                        ) : (
+                          <span className="text-xs text-[#64748b]">
+                            {isCancelled
+                              ? t.expenses.cancelledLabel || "ملغى"
+                              : t.expenses.activeLabel || "نشط"}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+                <tr className="bg-[#edf2f7] font-bold">
                   <td colSpan={4} className="py-3 px-4">
                     {t.expenses.totalLabel}
                   </td>
-                  <td className="py-3 px-4 text-end font-mono tabular-nums text-[#b91c1c]">
+                  <td className="py-3 px-4 font-mono tabular-nums">
                     {formatCurrency(activeTotal, lang)}
                   </td>
                   <td />
