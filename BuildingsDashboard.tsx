@@ -1,9 +1,9 @@
 import React from "react";
 import { ArrowLeft, ArrowRight, AlertTriangle, Building2, Plus } from "lucide-react";
-import { Dictionary } from "../i18n";
-import { getBuildingDisplayName } from "../store/useAppStore";
-import { BuildingId, BuildingMonthSummary, Lang, NavTab } from "../types";
-import { formatCurrency, formatMonthLabel } from "../utils/months";
+import { Dictionary } from "./i18n";
+import { getBuildingDisplayName } from "./useAppStore";
+import { BuildingId, BuildingMonthSummary, Lang, NavTab } from "./types";
+import { formatCurrency, formatMonthLabel } from "./months";
 
 interface BuildingsDashboardProps {
   t: Dictionary;
