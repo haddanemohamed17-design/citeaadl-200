@@ -75,11 +75,17 @@ export default function App() {
   const activeMonth = db.settings.activeMonth;
 
   const summaries = useMemo(
-    () => BUILDING_IDS.map((id) => computeBuildingMonthSummary(db.buildings[id], activeMonth, db.settings)),
+    () =>
+      BUILDING_IDS.map((id) =>
+        computeBuildingMonthSummary(db.buildings[id], activeMonth, db.settings)
+      ),
     [db.buildings, activeMonth, db.settings]
   );
 
-  const totals = useMemo(() => computeTotalsSummary(summaries, activeMonth), [summaries, activeMonth]);
+  const totals = useMemo(
+    () => computeTotalsSummary(summaries, activeMonth),
+    [summaries, activeMonth]
+  );
 
   const alertCounts = useMemo(() => {
     const counts = {} as Record<BuildingId, number>;
@@ -162,6 +168,15 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
+  const handleSignOut = useCallback(() => {
+    setMobileMenuOpen(false);
+    setShowChangePassword(false);
+    setActiveReceiptModal(null);
+    setPreselectedApt(null);
+    setActiveTab("dashboard");
+    store.signOut();
+  }, [store]);
+
   if (!isAuthenticated) {
     return (
       <LoginScreen
@@ -201,6 +216,13 @@ export default function App() {
   ];
 
   const mobileTabs: NavTab[] = ["dashboard", "residents", "arrears", "receipts", "statements"];
+
+  const modalBuilding = activeReceiptModal
+    ? db.buildings[activeReceiptModal.buildingId]
+    : activeBuilding;
+  const modalApartment = activeReceiptModal
+    ? modalBuilding.apartments.find((a) => a.number === activeReceiptModal.apartmentNumber)
+    : undefined;
 
   return (
     <>
@@ -296,7 +318,7 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={store.signOut}
+                onClick={handleSignOut}
                 title={t.signOutBtn}
                 className="p-2 rounded-lg bg-white/10 hover:bg-[#dc2626] text-white transition-colors"
               >
@@ -381,6 +403,8 @@ export default function App() {
                 lang={lang}
                 building={activeBuilding}
                 settings={db.settings}
+                canEditResidents={permissions.canEditResidents}
+                canRecordPayments={permissions.canRecordPayments}
                 preselectedAptForPayment={preselectedApt}
                 onClearPreselectedApt={() => setPreselectedApt(null)}
                 onToggleShowAllMonths={(val) => store.updateSettings({ showAllMonths: val })}
@@ -458,7 +482,7 @@ export default function App() {
                 onUpdateSettings={store.updateSettings}
                 onUpdateBuildingMonthConfig={store.updateBuildingMonthConfig}
                 onOpenChangePassword={() => setShowChangePassword(true)}
-                onSignOut={store.signOut}
+                onSignOut={handleSignOut}
                 onSyncNow={store.triggerCloudSync}
                 onToast={showToast}
               />
@@ -550,7 +574,7 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  onClick={store.signOut}
+                  onClick={handleSignOut}
                   className="w-full py-2.5 px-3 rounded-lg bg-white/10 hover:bg-[#dc2626] text-white text-xs font-medium flex items-center justify-center gap-2"
                 >
                   <LogOut className="w-3.5 h-3.5" />
@@ -598,6 +622,10 @@ export default function App() {
             t={t}
             lang={lang}
             receipt={activeReceiptModal}
+            building={modalBuilding}
+            residentName={modalApartment?.residentName}
+            residentPhone={modalApartment?.phone}
+            canCancel={permissions.canCancelReceipts}
             onClose={() => setActiveReceiptModal(null)}
             onPrintReceipt={handlePrintReceipt}
             onCancelReceipt={(id, reason) => {
@@ -613,6 +641,11 @@ export default function App() {
           <div className="fixed bottom-16 lg:bottom-4 start-4 z-40 rounded-lg bg-[#b45309] text-white px-3.5 py-2 text-xs font-medium shadow-lg inline-flex items-center gap-2">
             <WifiOff className="w-3.5 h-3.5" />
             <span>{t.settings.offlineBanner}</span>
+            {queueCount > 0 && (
+              <span className="font-mono tabular-nums bg-black/20 px-1.5 py-0.5 rounded">
+                {queueCount}
+              </span>
+            )}
           </div>
         )}
 
