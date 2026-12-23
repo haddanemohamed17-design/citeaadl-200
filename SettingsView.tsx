@@ -1,10 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { Cloud, Globe, KeyRound, LogOut, RefreshCw, RotateCcw, Save } from "lucide-react";
-import { Dictionary } from "../i18n";
-import { getBuildingDisplayName } from "../store/useAppStore";
-import { BuildingData, BuildingId, GlobalSettings, Lang } from "../types";
-import { formatDateTime } from "../utils/months";
-
+import { Dictionary } from "./i18n";
+import { getBuildingDisplayName } from "./useAppStore";
+import { BuildingData, BuildingId, GlobalSettings, Lang } from "./types";
+import { formatDateTime } from "./months";
 interface SettingsViewProps {
   t: Dictionary;
   lang: Lang;
