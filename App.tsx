@@ -14,18 +14,18 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
-import { ArrearsView } from "./components/ArrearsView";
-import { BuildingsDashboard } from "./components/BuildingsDashboard";
-import { ChangePasswordModal } from "./components/ChangePasswordModal";
-import { ExpensesView } from "./components/ExpensesView";
-import { LoginScreen } from "./components/LoginScreen";
-import { PrintDocument, PrintPayload } from "./components/PrintDocument";
-import { PWAInstallButton } from "./components/PWAInstallButton";
-import { ReceiptsView } from "./components/ReceiptsView";
-import { ReceiptWhatsAppModal } from "./components/ReceiptWhatsAppModal";
-import { ResidentsView } from "./components/ResidentsView";
-import { SettingsView } from "./components/SettingsView";
-import { StatementsView } from "./components/StatementsView";
+import { ArrearsView } from "./ArrearsView";
+import { BuildingsDashboard } from "./BuildingsDashboard";
+import { ChangePasswordModal } from "./ChangePasswordModal";
+import { ExpensesView } from "./ExpensesView";
+import { LoginScreen } from "./LoginScreen";
+import { PrintDocument, PrintPayload } from "./PrintDocument";
+import { PWAInstallButton } from "./PWAInstallButton";
+import { ReceiptsView } from "./ReceiptsView";
+import { ReceiptWhatsAppModal } from "./ReceiptWhatsAppModal";
+import { ResidentsView } from "./ResidentsView";
+import { SettingsView } from "./SettingsView";
+import { StatementsView } from "./StatementsView";
 import { useOnlineStatus } from "./usePWAInstall";
 import { TRANSLATIONS } from "./i18n";
 import { getBuildingDisplayName, useAppStore } from "./useAppStore";
