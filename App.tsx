@@ -83,6 +83,15 @@ export default function App() {
 
   const selectedAlerts = alertCounts[db.selectedBuildingId] || 0;
 
+  const currentRole = (authAccount as { role?: string } | null)?.role;
+  const assignedBuildingId = (authAccount as { buildingId?: BuildingId } | null)?.buildingId;
+  const canEditExpenses =
+    currentRole === "president"
+      ? false
+      : currentRole === "building_head"
+        ? assignedBuildingId === db.selectedBuildingId
+        : true;
+
   // Keep active receipt modal fresh if cancelled while open
   useEffect(() => {
     if (!activeReceiptModal) return;
@@ -405,6 +414,7 @@ export default function App() {
                 lang={lang}
                 building={activeBuilding}
                 activeMonth={activeMonth}
+                canEdit={canEditExpenses}
                 onAddExpense={store.addExpense}
                 onCancelExpense={store.cancelExpense}
                 onToast={showToast}
