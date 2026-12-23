@@ -308,4 +308,16 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                   <td colSpan={4} className="py-3 px-4">
                     {t.expenses.totalLabel}
                   </td>
-                  <td className="py-3 px
+                  <td className="py-3 px-4 font-mono tabular-nums">
+                    {formatCurrency(activeTotal, lang)}
+                  </td>
+                  <td />
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
