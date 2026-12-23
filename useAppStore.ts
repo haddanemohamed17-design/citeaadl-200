@@ -10,7 +10,7 @@ import {
   Lang,
   ReceiptRecord,
   RememberedCredentials,
-} from "../types";
+} from "./types";
 import {
   decodeDeviceToken,
   encodeDeviceToken,
@@ -18,13 +18,13 @@ import {
   getIterations,
   hashPassword,
   verifyPassword,
-} from "../utils/crypto";
+} from "./crypto";
 import {
   BUILDING_IDS,
   buildPaymentAllocation,
   generateReceiptNumber,
-} from "../utils/finance";
-import { isValidYearMonth } from "../utils/months";
+} from "./finance";
+import { isValidYearMonth } from "./months";
 
 const DB_STORAGE_KEY = "sandouk_aadl_db_v1";
 const AUTH_STORAGE_KEY = "sandouk_aadl_auth_v1";
