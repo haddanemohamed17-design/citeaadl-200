@@ -1,11 +1,11 @@
 import React, { useMemo } from "react";
 import { AlertTriangle, CheckCircle2, CreditCard, MessageCircle } from "lucide-react";
-import { Dictionary } from "../i18n";
-import { getBuildingDisplayName } from "../store/useAppStore";
-import { BuildingData, GlobalSettings, Lang } from "../types";
-import { computeBuildingArrears } from "../utils/finance";
-import { formatCurrency, formatMonthLabel } from "../utils/months";
-import { buildArrearsReminderMessage, buildWhatsAppUrl } from "../utils/whatsapp";
+import { Dictionary } from "./i18n";
+import { getBuildingDisplayName } from "./useAppStore";
+import { BuildingData, GlobalSettings, Lang } from "./types";
+import { computeBuildingArrears } from "./finance";
+import { formatCurrency, formatMonthLabel } from "./months";
+import { buildArrearsReminderMessage, buildWhatsAppUrl } from "./whatsapp";
 
 interface ArrearsViewProps {
   t: Dictionary;
