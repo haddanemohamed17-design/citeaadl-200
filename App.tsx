@@ -26,16 +26,16 @@ import { ReceiptWhatsAppModal } from "./components/ReceiptWhatsAppModal";
 import { ResidentsView } from "./components/ResidentsView";
 import { SettingsView } from "./components/SettingsView";
 import { StatementsView } from "./components/StatementsView";
-import { useOnlineStatus } from "./hooks/usePWAInstall";
+import { useOnlineStatus } from "./usePWAInstall";
 import { TRANSLATIONS } from "./i18n";
-import { getBuildingDisplayName, useAppStore } from "./store/useAppStore";
+import { getBuildingDisplayName, useAppStore } from "./useAppStore";
 import { BuildingId, Lang, NavTab, ReceiptRecord } from "./types";
 import {
   BUILDING_IDS,
   computeBuildingArrears,
   computeBuildingMonthSummary,
   computeTotalsSummary,
-} from "./utils/finance";
+} from "./finance";
 
 export default function App() {
   const store = useAppStore();
