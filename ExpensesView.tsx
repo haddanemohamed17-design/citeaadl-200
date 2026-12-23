@@ -3,7 +3,7 @@ import { Ban, Plus, Wallet } from "lucide-react";
 import { Dictionary } from "./i18n";
 import { getBuildingDisplayName } from "./useAppStore";
 import { BuildingData, BuildingId, ExpenseRecord, Lang } from "./types";
-import { formatCurrency, formatMonthLabel } from "./format";
+import { formatCurrency, formatMonthLabel } from "./months";
 
 interface ExpensesViewProps {
   t: Dictionary;
