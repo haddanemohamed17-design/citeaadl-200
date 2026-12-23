@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Download } from "lucide-react";
-import { Dictionary } from "../i18n";
-import { usePWAInstall } from "../hooks/usePWAInstall";
+import { Dictionary } from "./i18n";
+import { usePWAInstall } from "./usePWAInstall";
 
 interface PWAInstallButtonProps {
   t: Dictionary;
