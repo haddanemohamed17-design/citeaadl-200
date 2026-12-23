@@ -1,13 +1,13 @@
 import React from "react";
-import { Dictionary } from "../i18n";
+import { Dictionary } from "./i18n";
 import {
   BuildingMonthSummary,
   ExpenseRecord,
   Lang,
   ReceiptRecord,
-} from "../types";
-import { getReceiptCategoryBreakdown } from "../utils/finance";
-import { formatCurrency, formatDateTime, formatMonthLabel } from "../utils/months";
+} from "./types";
+import { getReceiptCategoryBreakdown } from "./finance";
+import { formatCurrency, formatDateTime, formatMonthLabel } from "./months";
 
 export type PrintPayload =
   | {
