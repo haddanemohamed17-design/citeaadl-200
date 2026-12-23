@@ -10,13 +10,13 @@ import {
   Share2,
   X,
 } from "lucide-react";
-import { Dictionary } from "../i18n";
-import { getBuildingDisplayName } from "../store/useAppStore";
-import { Lang, ReceiptRecord } from "../types";
-import { getReceiptCategoryBreakdown } from "../utils/finance";
-import { formatCurrency, formatDateTime, formatMonthLabel } from "../utils/months";
-import { generateReceiptImageBlob } from "../utils/receiptCanvas";
-import { buildReceiptWhatsAppMessage, buildWhatsAppUrl } from "../utils/whatsapp";
+import { Dictionary } from "./i18n";
+import { getBuildingDisplayName } from "./useAppStore";
+import { Lang, ReceiptRecord } from "./types";
+import { getReceiptCategoryBreakdown } from "./finance";
+import { formatCurrency, formatDateTime, formatMonthLabel } from "./months";
+import { generateReceiptImageBlob } from "./receiptImage";
+import { buildReceiptWhatsAppMessage, buildWhatsAppUrl } from "./whatsapp";
 
 interface ReceiptWhatsAppModalProps {
   t: Dictionary;
