@@ -15,7 +15,12 @@ import {
   buildPaymentAllocation,
   computeBuildingArrears,
 } from "./finance";
-import { formatCurrency, formatMonthLabel, listYearMonths, parseYearMonth } from "./months";
+import {
+  formatCurrency,
+  formatMonthLabel,
+  listYearMonths,
+  parseYearMonth,
+} from "./months";
 
 interface ResidentsViewProps {
   t: Dictionary;
@@ -57,14 +62,14 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
   onReceiptIssued,
   onToast,
 }) => {
+  const apartments = Array.isArray(building?.apartments) ? building.apartments : [];
+
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<ResidentFilter>("all");
   const [editingApt, setEditingApt] = useState<Apartment | null>(null);
   const [editName, setEditName] = useState("");
   const [editPhone, setEditPhone] = useState("");
   const [editNotes, setEditNotes] = useState("");
-
-  const apartments = Array.isArray(building?.apartments) ? building.apartments : [];
 
   const [payingApt, setPayingApt] = useState<Apartment | null>(() =>
     preselectedAptForPayment
@@ -76,6 +81,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "baridimob" | "transfer">("cash");
   const [note, setNote] = useState("");
 
+  // Sync external preselected apartment (e.g. from Arrears view "Pay Now")
   React.useEffect(() => {
     if (preselectedAptForPayment) {
       const target = apartments.find((a) => a.number === preselectedAptForPayment);
@@ -87,7 +93,13 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
       }
       onClearPreselectedApt?.();
     }
-  }, [preselectedAptForPayment, apartments, settings.activeMonth, onClearPreselectedApt, canRecordPayments]);
+  }, [
+    preselectedAptForPayment,
+    apartments,
+    settings.activeMonth,
+    onClearPreselectedApt,
+    canRecordPayments,
+  ]);
 
   const paidIndex = useMemo(() => buildPaidMonthsIndex(building), [building]);
   const arrearsMap = useMemo(() => {
@@ -118,7 +130,15 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
         apt.phone.toLowerCase().includes(q)
       );
     });
-  }, [apartments, paidIndex, arrearsMap, search, filter, settings.activeMonth, settings.elevatorAlertThreshold]);
+  }, [
+    apartments,
+    paidIndex,
+    arrearsMap,
+    search,
+    filter,
+    settings.activeMonth,
+    settings.elevatorAlertThreshold,
+  ]);
 
   const openEdit = (apt: Apartment) => {
     if (!canEditResidents) return;
@@ -163,7 +183,9 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
 
   const handleConfirmPayment = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!payingApt || !canRecordPayments || !allocationPreview || allocationPreview.items.length === 0) return;
+    if (!payingApt || !canRecordPayments || !allocationPreview || allocationPreview.items.length === 0) {
+      return;
+    }
     const receipt = onRecordPayment({
       buildingId: building.id,
       apartmentNumber: payingApt.number,
@@ -250,10 +272,16 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className={`w-full text-sm border-collapse ${settings.showAllMonths ? "min-w-[1050px]" : "min-w-[640px]"}`}>
+            <table
+              className={`w-full text-sm border-collapse ${
+                settings.showAllMonths ? "min-w-[1050px]" : "min-w-[640px]"
+              }`}
+            >
               <thead>
                 <tr className="bg-[#f8fafc] border-b border-[#eaedf2] text-xs font-semibold text-[#4b5563]">
-                  <th className="py-3 px-3 text-start sticky start-0 bg-[#f8fafc] z-10">{t.common.apartment}</th>
+                  <th className="py-3 px-3 text-start sticky start-0 bg-[#f8fafc] z-10">
+                    {t.common.apartment}
+                  </th>
                   <th className="py-3 px-3 text-start">{t.residents.residentName}</th>
                   {!settings.showAllMonths && (
                     <>
@@ -288,14 +316,15 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                         {t.residents.aptLabel} {apt.number}
                       </td>
                       <td className="py-2.5 px-3 text-[#111827]">
-                        {apt.residentName || (
-                          <span className="text-[#9ca3af] text-xs">—</span>
-                        )}
+                        {apt.residentName || <span className="text-[#9ca3af] text-xs">—</span>}
                       </td>
 
                       {!settings.showAllMonths && (
                         <>
-                          <td className="py-2.5 px-3 font-mono tabular-nums text-xs text-[#4b5563]" dir="ltr">
+                          <td
+                            className="py-2.5 px-3 font-mono tabular-nums text-xs text-[#4b5563]"
+                            dir="ltr"
+                          >
                             {apt.phone || "—"}
                           </td>
                           <td className="py-2.5 px-3 text-xs font-semibold whitespace-nowrap">
@@ -444,7 +473,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
         </div>
       )}
 
-      {/* Period Payment Modal */}
+      {/* Period Payment Modal with arrears / current / advance breakdown */}
       {payingApt && canRecordPayments && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 no-print">
           <div className="w-full max-w-lg bg-white border border-[#dde2e8] rounded-xl shadow-xl overflow-hidden max-h-[90vh] flex flex-col">
@@ -507,7 +536,9 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                   </label>
                   <select
                     value={paymentMethod}
-                    onChange={(e) => setPaymentMethod(e.target.value as "cash" | "baridimob" | "transfer")}
+                    onChange={(e) =>
+                      setPaymentMethod(e.target.value as "cash" | "baridimob" | "transfer")
+                    }
                     className="w-full h-10 px-3 rounded-lg border border-[#d1d7df] text-sm bg-white focus:outline-none focus:border-[#123a63]"
                   >
                     <option value="cash">{t.residents.methodCash}</option>
@@ -528,6 +559,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                 </div>
               </div>
 
+              {/* Allocation breakdown preview */}
               {allocationPreview && (
                 <div className="bg-[#f8fafc] border border-[#dde2e8] rounded-lg p-3.5 space-y-2.5">
                   <div className="text-xs text-[#5c6877]">{t.residents.alreadyPaidHint}</div>
@@ -570,7 +602,8 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
 
                       <div className="pt-2 border-t border-[#d1d7df] flex items-center justify-between">
                         <span className="text-xs font-semibold text-[#374151]">
-                          {t.residents.totalDue} ({allocationPreview.items.length} {t.residents.monthsCount})
+                          {t.residents.totalDue} ({allocationPreview.items.length}{" "}
+                          {t.residents.monthsCount})
                         </span>
                         <span className="text-lg font-bold font-mono tabular-nums text-[#123a63]">
                           {formatCurrency(allocationPreview.totalAmount, lang)}
