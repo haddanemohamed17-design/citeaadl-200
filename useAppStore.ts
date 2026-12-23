@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  AccountId,
   Apartment,
   AppDatabase,
   AuthAccount,
@@ -10,6 +11,9 @@ import {
   Lang,
   ReceiptRecord,
   RememberedCredentials,
+  RoleAccountsMap,
+  RolePermissions,
+  UserRole,
 } from "./types";
 import {
   decodeDeviceToken,
@@ -28,8 +32,150 @@ import { isValidYearMonth } from "./months";
 
 const DB_STORAGE_KEY = "sandouk_aadl_db_v1";
 const AUTH_STORAGE_KEY = "sandouk_aadl_auth_v1";
+const ROLES_STORAGE_KEY = "sandouk_aadl_roles_v1";
 const REMEMBER_KEY = "sandouk_aadl_remember_v1";
 const SESSION_ACTIVE_KEY = "sandouk_aadl_session_active_v1";
+const ACTIVE_ACCOUNT_KEY = "sandouk_aadl_active_account_v1";
+
+export const ACCOUNT_IDS: AccountId[] = [
+  "tech_coordinator",
+  "building_1",
+  "building_2",
+  "building_3",
+  "building_4",
+  "building_5",
+  "president",
+];
+
+export interface AccountMeta {
+  id: AccountId;
+  role: UserRole;
+  assignedBuildingId?: BuildingId;
+  defaultUsername: string;
+  labelAr: string;
+  labelFr: string;
+  labelEn: string;
+}
+
+export const ACCOUNT_META: Record<AccountId, AccountMeta> = {
+  tech_coordinator: {
+    id: "tech_coordinator",
+    role: "tech_coordinator",
+    defaultUsername: "tech",
+    labelAr: "المنسق التقني (مراقبة وصيانة)",
+    labelFr: "Coordinateur technique",
+    labelEn: "Tech Coordinator",
+  },
+  building_1: {
+    id: "building_1",
+    role: "building_head",
+    assignedBuildingId: 1,
+    defaultUsername: "chef_b1",
+    labelAr: "رئيس العمارة 1",
+    labelFr: "Chef d'immeuble 1",
+    labelEn: "Building Head 1",
+  },
+  building_2: {
+    id: "building_2",
+    role: "building_head",
+    assignedBuildingId: 2,
+    defaultUsername: "chef_b2",
+    labelAr: "رئيس العمارة 2",
+    labelFr: "Chef d'immeuble 2",
+    labelEn: "Building Head 2",
+  },
+  building_3: {
+    id: "building_3",
+    role: "building_head",
+    assignedBuildingId: 3,
+    defaultUsername: "chef_b3",
+    labelAr: "رئيس العمارة 3",
+    labelFr: "Chef d'immeuble 3",
+    labelEn: "Building Head 3",
+  },
+  building_4: {
+    id: "building_4",
+    role: "building_head",
+    assignedBuildingId: 4,
+    defaultUsername: "chef_b4",
+    labelAr: "رئيس العمارة 4",
+    labelFr: "Chef d'immeuble 4",
+    labelEn: "Building Head 4",
+  },
+  building_5: {
+    id: "building_5",
+    role: "building_head",
+    assignedBuildingId: 5,
+    defaultUsername: "chef_b5",
+    labelAr: "رئيس العمارة 5",
+    labelFr: "Chef d'immeuble 5",
+    labelEn: "Building Head 5",
+  },
+  president: {
+    id: "president",
+    role: "president",
+    defaultUsername: "president",
+    labelAr: "رئيس الجمعية (قراءة فقط)",
+    labelFr: "Président (Lecture seule)",
+    labelEn: "President (Read-only)",
+  },
+};
+
+export function getRolePermissions(
+  account: AuthAccount | null,
+  selectedBuildingId: BuildingId
+): RolePermissions {
+  if (!account) {
+    return {
+      canViewAllBuildings: false,
+      canEditResidents: false,
+      canRecordPayments: false,
+      canCancelReceipts: false,
+      canEditExpenses: false,
+      canEditSettings: false,
+      canManageUsers: false,
+      canRunMaintenance: false,
+    };
+  }
+
+  if (account.role === "tech_coordinator") {
+    return {
+      canViewAllBuildings: true,
+      canEditResidents: false,
+      canRecordPayments: false,
+      canCancelReceipts: false,
+      canEditExpenses: false,
+      canEditSettings: false,
+      canManageUsers: true,
+      canRunMaintenance: true,
+    };
+  }
+
+  if (account.role === "president") {
+    return {
+      canViewAllBuildings: true,
+      canEditResidents: false,
+      canRecordPayments: false,
+      canCancelReceipts: false,
+      canEditExpenses: false,
+      canEditSettings: false,
+      canManageUsers: false,
+      canRunMaintenance: false,
+    };
+  }
+
+  const isAssignedBuilding = account.assignedBuildingId === selectedBuildingId;
+  return {
+    canViewAllBuildings: false,
+    canEditResidents: isAssignedBuilding,
+    canRecordPayments: isAssignedBuilding,
+    canCancelReceipts: isAssignedBuilding,
+    canEditExpenses: isAssignedBuilding,
+    canEditSettings: isAssignedBuilding,
+    canManageUsers: false,
+    canRunMaintenance: false,
+  };
+}
 
 declare global {
   interface Window {
@@ -169,30 +315,96 @@ function normalizeLoadedDb(raw: Partial<AppDatabase> | null): AppDatabase {
   };
 }
 
+function createEmptyRoleAccounts(): RoleAccountsMap {
+  return {
+    tech_coordinator: null,
+    building_1: null,
+    building_2: null,
+    building_3: null,
+    building_4: null,
+    building_5: null,
+    president: null,
+  };
+}
+
+function normalizeAccount(raw: Partial<AuthAccount>, fallbackId: AccountId): AuthAccount {
+  const meta = ACCOUNT_META[fallbackId];
+  return {
+    id: fallbackId,
+    role: raw.role || meta.role,
+    assignedBuildingId: raw.assignedBuildingId ?? meta.assignedBuildingId,
+    username: raw.username || meta.defaultUsername,
+    passwordHash: raw.passwordHash || "",
+    salt: raw.salt || "",
+    iterations: raw.iterations || 100000,
+    displayName: raw.displayName || meta.labelAr,
+    updatedAt: raw.updatedAt || new Date().toISOString(),
+  };
+}
+
+function loadRoleAccounts(): RoleAccountsMap {
+  const base = createEmptyRoleAccounts();
+  try {
+    const rawRoles = localStorage.getItem(ROLES_STORAGE_KEY);
+    if (rawRoles) {
+      const parsed = JSON.parse(rawRoles) as Partial<Record<AccountId, Partial<AuthAccount> | null>>;
+      for (const id of ACCOUNT_IDS) {
+        const entry = parsed[id];
+        if (entry && entry.passwordHash) {
+          base[id] = normalizeAccount(entry, id);
+        }
+      }
+      return base;
+    }
+
+    const legacyRaw = localStorage.getItem(AUTH_STORAGE_KEY);
+    if (legacyRaw) {
+      const legacy = JSON.parse(legacyRaw) as Partial<AuthAccount>;
+      if (legacy?.passwordHash) {
+        base.tech_coordinator = normalizeAccount(legacy, "tech_coordinator");
+      }
+    }
+  } catch {
+    // Ignore storage parse errors
+  }
+  return base;
+}
+
+function loadActiveAccountId(accounts: RoleAccountsMap): AccountId {
+  try {
+    const saved = localStorage.getItem(ACTIVE_ACCOUNT_KEY) as AccountId | null;
+    if (saved && ACCOUNT_IDS.includes(saved)) return saved;
+  } catch {
+    // Ignore storage errors
+  }
+  if (accounts.tech_coordinator) return "tech_coordinator";
+  const firstExisting = ACCOUNT_IDS.find((id) => Boolean(accounts[id]));
+  return firstExisting || "tech_coordinator";
+}
+
+function loadRemembered(): RememberedCredentials | null {
+  try {
+    const raw = localStorage.getItem(REMEMBER_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<RememberedCredentials>;
+    if (!parsed.enabled || !parsed.token) return null;
+    return {
+      enabled: true,
+      accountId: parsed.accountId && ACCOUNT_IDS.includes(parsed.accountId) ? parsed.accountId : "tech_coordinator",
+      username: parsed.username || "",
+      token: parsed.token,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function loadDb(): AppDatabase {
   try {
     const raw = localStorage.getItem(DB_STORAGE_KEY);
     return raw ? normalizeLoadedDb(JSON.parse(raw)) : createDefaultDatabase();
   } catch {
     return createDefaultDatabase();
-  }
-}
-
-function loadAuthAccount(): AuthAccount | null {
-  try {
-    const raw = localStorage.getItem(AUTH_STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as AuthAccount) : null;
-  } catch {
-    return null;
-  }
-}
-
-function loadRemembered(): RememberedCredentials | null {
-  try {
-    const raw = localStorage.getItem(REMEMBER_KEY);
-    return raw ? (JSON.parse(raw) as RememberedCredentials) : null;
-  } catch {
-    return null;
   }
 }
 
@@ -204,7 +416,10 @@ export function getBuildingDisplayName(id: BuildingId, lang: Lang): string {
 
 export function useAppStore() {
   const [db, setDb] = useState<AppDatabase>(() => loadDb());
-  const [authAccount, setAuthAccount] = useState<AuthAccount | null>(() => loadAuthAccount());
+  const [roleAccounts, setRoleAccounts] = useState<RoleAccountsMap>(() => loadRoleAccounts());
+  const [selectedAccountId, setSelectedAccountId] = useState<AccountId>(() =>
+    loadActiveAccountId(loadRoleAccounts())
+  );
   const [remembered, setRemembered] = useState<RememberedCredentials | null>(() => loadRemembered());
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
     try {
@@ -215,6 +430,9 @@ export function useAppStore() {
   });
   const [queueCount, setQueueCount] = useState<number>(() => window.CloudSync?.getQueueCount() || 0);
 
+  const authAccount: AuthAccount | null = roleAccounts[selectedAccountId] || null;
+  const permissions = getRolePermissions(authAccount, db.selectedBuildingId);
+
   // Save db to localStorage
   useEffect(() => {
     try {
@@ -223,6 +441,18 @@ export function useAppStore() {
       // Ignore quota errors
     }
   }, [db]);
+
+  // Save role accounts & keep legacy mirror for tech_coordinator
+  useEffect(() => {
+    try {
+      localStorage.setItem(ROLES_STORAGE_KEY, JSON.stringify(roleAccounts));
+      if (roleAccounts.tech_coordinator) {
+        localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(roleAccounts.tech_coordinator));
+      }
+    } catch {
+      // Ignore quota errors
+    }
+  }, [roleAccounts]);
 
   // Sync HTML lang & dir attributes
   useEffect(() => {
@@ -255,27 +485,57 @@ export function useAppStore() {
     });
   }, []);
 
-  // Auth helpers
-  const setupAccount = useCallback(
-    async (username: string, password: string, displayName: string, remember: boolean) => {
-      const cleanUser = username.trim();
+  const selectAccount = useCallback((accountId: AccountId) => {
+    setSelectedAccountId(accountId);
+    try {
+      localStorage.setItem(ACTIVE_ACCOUNT_KEY, accountId);
+    } catch {
+      // Ignore storage errors
+    }
+    const meta = ACCOUNT_META[accountId];
+    if (meta.assignedBuildingId) {
+      setDb((prev) => ({ ...prev, selectedBuildingId: meta.assignedBuildingId! }));
+    }
+  }, []);
+
+  const setupRoleAccount = useCallback(
+    async (
+      accountId: AccountId,
+      username: string,
+      password: string,
+      displayName: string,
+      remember: boolean
+    ) => {
+      const meta = ACCOUNT_META[accountId];
+      const cleanUser = username.trim() || meta.defaultUsername;
       const salt = generateSalt();
       const iterations = getIterations();
       const passwordHash = await hashPassword(password, salt, iterations);
+
       const account: AuthAccount = {
+        id: accountId,
+        role: meta.role,
+        assignedBuildingId: meta.assignedBuildingId,
         username: cleanUser,
         passwordHash,
         salt,
         iterations,
-        displayName: displayName.trim() || cleanUser,
+        displayName: displayName.trim() || meta.labelAr,
         updatedAt: new Date().toISOString(),
       };
-      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(account));
-      setAuthAccount(account);
+
+      setRoleAccounts((prev) => ({ ...prev, [accountId]: account }));
+      setSelectedAccountId(accountId);
+      try {
+        localStorage.setItem(ACTIVE_ACCOUNT_KEY, accountId);
+      } catch {
+        // Ignore storage errors
+      }
 
       if (remember) {
         const rec: RememberedCredentials = {
           enabled: true,
+          accountId,
           username: cleanUser,
           token: encodeDeviceToken(password),
         };
@@ -290,6 +550,10 @@ export function useAppStore() {
         await window.CloudSync.signIn(cleanUser, password).catch(() => null);
       }
 
+      if (meta.assignedBuildingId) {
+        setDb((prev) => ({ ...prev, selectedBuildingId: meta.assignedBuildingId! }));
+      }
+
       sessionStorage.setItem(SESSION_ACTIVE_KEY, "1");
       setIsAuthenticated(true);
       return { ok: true };
@@ -297,18 +561,46 @@ export function useAppStore() {
     []
   );
 
+  // Backward-compatible wrapper for single-setup callers
+  const setupAccount = useCallback(
+    async (username: string, password: string, displayName: string, remember: boolean) =>
+      setupRoleAccount(selectedAccountId, username, password, displayName, remember),
+    [selectedAccountId, setupRoleAccount]
+  );
+
   const signIn = useCallback(
-    async (username: string, password: string, remember: boolean) => {
-      if (!authAccount) return { ok: false, error: "NO_ACCOUNT" };
-      const matchUser = username.trim().toLowerCase() === authAccount.username.toLowerCase();
+    async (usernameOrAccount: string, password: string, remember: boolean, accountId?: AccountId) => {
+      const targetId = accountId || selectedAccountId;
+      const targetAccount = roleAccounts[targetId];
+      if (!targetAccount) return { ok: false, error: "NO_ACCOUNT" };
+
+      const input = usernameOrAccount.trim().toLowerCase();
+      const matchUser =
+        !input ||
+        input === targetAccount.username.toLowerCase() ||
+        input === targetId.toLowerCase();
       if (!matchUser) return { ok: false, error: "INVALID" };
-      const valid = await verifyPassword(password, authAccount.passwordHash, authAccount.salt, authAccount.iterations);
+
+      const valid = await verifyPassword(
+        password,
+        targetAccount.passwordHash,
+        targetAccount.salt,
+        targetAccount.iterations
+      );
       if (!valid) return { ok: false, error: "INVALID" };
+
+      setSelectedAccountId(targetId);
+      try {
+        localStorage.setItem(ACTIVE_ACCOUNT_KEY, targetId);
+      } catch {
+        // Ignore storage errors
+      }
 
       if (remember) {
         const rec: RememberedCredentials = {
           enabled: true,
-          username: authAccount.username,
+          accountId: targetId,
+          username: targetAccount.username,
           token: encodeDeviceToken(password),
         };
         localStorage.setItem(REMEMBER_KEY, JSON.stringify(rec));
@@ -319,50 +611,64 @@ export function useAppStore() {
       }
 
       if (window.CloudSync?.isConfigured()) {
-        await window.CloudSync.signIn(authAccount.username, password).catch(() => null);
+        await window.CloudSync.signIn(targetAccount.username, password).catch(() => null);
+      }
+
+      if (targetAccount.assignedBuildingId) {
+        setDb((prev) => ({ ...prev, selectedBuildingId: targetAccount.assignedBuildingId! }));
       }
 
       sessionStorage.setItem(SESSION_ACTIVE_KEY, "1");
       setIsAuthenticated(true);
       return { ok: true };
     },
-    [authAccount]
+    [roleAccounts, selectedAccountId]
   );
 
   const changePassword = useCallback(
-    async (currentPwd: string, newPwd: string) => {
-      if (!authAccount) return { ok: false, error: "NO_ACCOUNT" };
-      const valid = await verifyPassword(currentPwd, authAccount.passwordHash, authAccount.salt, authAccount.iterations);
+    async (currentPwd: string, newPwd: string, accountId?: AccountId) => {
+      const targetId = accountId || selectedAccountId;
+      const targetAccount = roleAccounts[targetId];
+      if (!targetAccount) return { ok: false, error: "NO_ACCOUNT" };
+
+      const valid = await verifyPassword(
+        currentPwd,
+        targetAccount.passwordHash,
+        targetAccount.salt,
+        targetAccount.iterations
+      );
       if (!valid) return { ok: false, error: "INVALID" };
+
       const salt = generateSalt();
       const iterations = getIterations();
       const passwordHash = await hashPassword(newPwd, salt, iterations);
       const updated: AuthAccount = {
-        ...authAccount,
+        ...targetAccount,
         passwordHash,
         salt,
         iterations,
         updatedAt: new Date().toISOString(),
       };
-      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(updated));
-      setAuthAccount(updated);
 
-      if (remembered?.enabled) {
+      setRoleAccounts((prev) => ({ ...prev, [targetId]: updated }));
+
+      if (remembered?.enabled && remembered.accountId === targetId) {
         const rec: RememberedCredentials = {
           enabled: true,
-          username: authAccount.username,
+          accountId: targetId,
+          username: targetAccount.username,
           token: encodeDeviceToken(newPwd),
         };
         localStorage.setItem(REMEMBER_KEY, JSON.stringify(rec));
         setRemembered(rec);
       }
 
-      if (window.CloudSync?.isConfigured()) {
+      if (window.CloudSync?.isConfigured() && targetId === "tech_coordinator") {
         await window.CloudSync.changePassword(newPwd).catch(() => null);
       }
       return { ok: true };
     },
-    [authAccount, remembered]
+    [roleAccounts, remembered, selectedAccountId]
   );
 
   const signOut = useCallback(() => {
@@ -371,25 +677,40 @@ export function useAppStore() {
     window.CloudSync?.signOut();
   }, []);
 
-  const getRememberedPlainForPrefill = useCallback(() => {
-    if (!remembered?.enabled) return { username: authAccount?.username || "", password: "" };
-    return {
-      username: remembered.username,
-      password: decodeDeviceToken(remembered.token),
-    };
-  }, [remembered, authAccount]);
+  const getRememberedPlainForPrefill = useCallback(
+    (accountId?: AccountId) => {
+      const targetId = accountId || selectedAccountId;
+      const meta = ACCOUNT_META[targetId];
+      const fallbackUser = roleAccounts[targetId]?.username || meta.defaultUsername;
+      if (!remembered?.enabled || remembered.accountId !== targetId) {
+        return { username: fallbackUser, password: "" };
+      }
+      return {
+        username: remembered.username || fallbackUser,
+        password: decodeDeviceToken(remembered.token),
+      };
+    },
+    [remembered, roleAccounts, selectedAccountId]
+  );
 
   // Domain mutations
   const setLang = useCallback((lang: Lang) => {
     setDb((prev) => ({ ...prev, lang }));
   }, []);
 
-  const selectBuilding = useCallback((buildingId: BuildingId) => {
-    setDb((prev) => ({ ...prev, selectedBuildingId: buildingId }));
-  }, []);
+  const selectBuilding = useCallback(
+    (buildingId: BuildingId) => {
+      if (authAccount?.role === "building_head" && authAccount.assignedBuildingId !== buildingId) {
+        return;
+      }
+      setDb((prev) => ({ ...prev, selectedBuildingId: buildingId }));
+    },
+    [authAccount]
+  );
 
   const updateSettings = useCallback(
     (patch: Partial<GlobalSettings>) => {
+      if (!permissions.canEditSettings) return;
       setDb((prev) => {
         const nextSettings = { ...prev.settings, ...patch };
         if (window.CloudSync) {
@@ -401,18 +722,30 @@ export function useAppStore() {
         return { ...prev, settings: nextSettings };
       });
     },
-    [pushToCloud]
+    [permissions.canEditSettings, pushToCloud]
   );
 
   const updateBuildingMonthConfig = useCallback(
-    (buildingId: BuildingId, month: string, monthlyFee: number, openingBalanceOverride?: number | null, baseOpeningBalance?: number) => {
+    (
+      buildingId: BuildingId,
+      month: string,
+      monthlyFee: number,
+      openingBalanceOverride?: number | null,
+      baseOpeningBalance?: number
+    ) => {
+      const allowed =
+        authAccount?.role === "building_head" && authAccount.assignedBuildingId === buildingId;
+      if (!allowed) return;
+
       setDb((prev) => {
         const b = prev.buildings[buildingId];
         const nextMonthCfg = {
           month,
           monthlyFee,
           openingBalanceOverride:
-            openingBalanceOverride === undefined ? b.monthConfigs[month]?.openingBalanceOverride : openingBalanceOverride,
+            openingBalanceOverride === undefined
+              ? b.monthConfigs[month]?.openingBalanceOverride
+              : openingBalanceOverride,
         };
         const updatedBuilding: BuildingData = {
           ...b,
@@ -444,11 +777,15 @@ export function useAppStore() {
         };
       });
     },
-    [pushToCloud]
+    [authAccount, pushToCloud]
   );
 
   const updateApartment = useCallback(
     (buildingId: BuildingId, aptNumber: number, patch: Partial<Apartment>) => {
+      const allowed =
+        authAccount?.role === "building_head" && authAccount.assignedBuildingId === buildingId;
+      if (!allowed) return;
+
       setDb((prev) => {
         const b = prev.buildings[buildingId];
         const apartments = b.apartments.map((a) => (a.number === aptNumber ? { ...a, ...patch } : a));
@@ -465,7 +802,7 @@ export function useAppStore() {
         };
       });
     },
-    [pushToCloud]
+    [authAccount, pushToCloud]
   );
 
   const recordPayment = useCallback(
@@ -477,6 +814,11 @@ export function useAppStore() {
       paymentMethod: "cash" | "baridimob" | "transfer";
       note: string;
     }): ReceiptRecord | null => {
+      const allowed =
+        authAccount?.role === "building_head" &&
+        authAccount.assignedBuildingId === params.buildingId;
+      if (!allowed) return null;
+
       const building = db.buildings[params.buildingId];
       const apt = building.apartments.find((a) => a.number === params.apartmentNumber);
       if (!apt) return null;
@@ -510,7 +852,7 @@ export function useAppStore() {
         note: params.note.trim(),
         createdAt: new Date().toISOString(),
         status: "active",
-        createdBy: authAccount?.username || "admin",
+        createdBy: authAccount?.username || selectedAccountId,
       };
 
       setDb((prev) => {
@@ -529,7 +871,10 @@ export function useAppStore() {
 
       if (window.CloudSync) {
         const p = window.CloudSync.getPaths();
-        pushToCloud(p.receipt(params.buildingId, refMonth, receipt.id), receipt as unknown as Record<string, unknown>);
+        pushToCloud(
+          p.receipt(params.buildingId, refMonth, receipt.id),
+          receipt as unknown as Record<string, unknown>
+        );
         pushToCloud(p.payment(params.buildingId, refMonth, receipt.id), {
           receiptId: receipt.id,
           receiptNo: receipt.receiptNo,
@@ -543,11 +888,15 @@ export function useAppStore() {
 
       return receipt;
     },
-    [db, authAccount, pushToCloud]
+    [db, authAccount, selectedAccountId, pushToCloud]
   );
 
   const cancelReceipt = useCallback(
     (buildingId: BuildingId, receiptId: string, reason: string) => {
+      const allowed =
+        authAccount?.role === "building_head" && authAccount.assignedBuildingId === buildingId;
+      if (!allowed) return;
+
       setDb((prev) => {
         const b = prev.buildings[buildingId];
         let updatedReceipt: ReceiptRecord | null = null;
@@ -564,7 +913,10 @@ export function useAppStore() {
         if (updatedReceipt && window.CloudSync) {
           const r: ReceiptRecord = updatedReceipt;
           const p = window.CloudSync.getPaths();
-          pushToCloud(p.receipt(buildingId, r.recordedMonth, r.id), r as unknown as Record<string, unknown>);
+          pushToCloud(
+            p.receipt(buildingId, r.recordedMonth, r.id),
+            r as unknown as Record<string, unknown>
+          );
           pushToCloud(p.payment(buildingId, r.recordedMonth, r.id), {
             receiptId: r.id,
             status: "cancelled",
@@ -580,7 +932,7 @@ export function useAppStore() {
         };
       });
     },
-    [pushToCloud]
+    [authAccount, pushToCloud]
   );
 
   const addExpense = useCallback(
@@ -593,6 +945,11 @@ export function useAppStore() {
       amount: number;
       beneficiary: string;
     }) => {
+      const allowed =
+        authAccount?.role === "building_head" &&
+        authAccount.assignedBuildingId === params.buildingId;
+      if (!allowed) return null;
+
       const expense: ExpenseRecord = {
         id: `exp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         buildingId: params.buildingId,
@@ -604,7 +961,7 @@ export function useAppStore() {
         beneficiary: params.beneficiary.trim(),
         status: "active",
         createdAt: new Date().toISOString(),
-        createdBy: authAccount?.username || "admin",
+        createdBy: authAccount?.username || selectedAccountId,
       };
 
       setDb((prev) => {
@@ -623,15 +980,22 @@ export function useAppStore() {
 
       if (window.CloudSync) {
         const p = window.CloudSync.getPaths();
-        pushToCloud(p.expense(params.buildingId, params.month, expense.id), expense as unknown as Record<string, unknown>);
+        pushToCloud(
+          p.expense(params.buildingId, params.month, expense.id),
+          expense as unknown as Record<string, unknown>
+        );
       }
       return expense;
     },
-    [authAccount, pushToCloud]
+    [authAccount, selectedAccountId, pushToCloud]
   );
 
   const cancelExpense = useCallback(
     (buildingId: BuildingId, expenseId: string) => {
+      const allowed =
+        authAccount?.role === "building_head" && authAccount.assignedBuildingId === buildingId;
+      if (!allowed) return;
+
       setDb((prev) => {
         const b = prev.buildings[buildingId];
         let updatedExp: ExpenseRecord | null = null;
@@ -654,7 +1018,7 @@ export function useAppStore() {
         };
       });
     },
-    [pushToCloud]
+    [authAccount, pushToCloud]
   );
 
   const exportBackupJson = useCallback(() => {
@@ -663,19 +1027,23 @@ export function useAppStore() {
     return JSON.stringify(stamped, null, 2);
   }, [db]);
 
-  const importBackupJson = useCallback((jsonText: string) => {
-    try {
-      const parsed = JSON.parse(jsonText);
-      if (!parsed || typeof parsed !== "object" || !parsed.buildings) {
+  const importBackupJson = useCallback(
+    (jsonText: string) => {
+      if (!permissions.canRunMaintenance) return { ok: false };
+      try {
+        const parsed = JSON.parse(jsonText);
+        if (!parsed || typeof parsed !== "object" || !parsed.buildings) {
+          return { ok: false };
+        }
+        const normalized = normalizeLoadedDb(parsed as Partial<AppDatabase>);
+        setDb(normalized);
+        return { ok: true };
+      } catch {
         return { ok: false };
       }
-      const normalized = normalizeLoadedDb(parsed as Partial<AppDatabase>);
-      setDb(normalized);
-      return { ok: true };
-    } catch {
-      return { ok: false };
-    }
-  }, []);
+    },
+    [permissions.canRunMaintenance]
+  );
 
   const triggerCloudSync = useCallback(async () => {
     if (!window.CloudSync) return { ok: false, queued: true, synced: 0, remaining: queueCount };
@@ -690,10 +1058,15 @@ export function useAppStore() {
 
   return {
     db,
+    roleAccounts,
+    selectedAccountId,
     authAccount,
+    permissions,
     remembered,
     isAuthenticated,
     queueCount,
+    selectAccount,
+    setupRoleAccount,
     setupAccount,
     signIn,
     changePassword,
