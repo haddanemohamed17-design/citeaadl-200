@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from "react";
 import { Eye, MessageCircle, Printer, Receipt } from "lucide-react";
-import { Dictionary } from "../i18n";
-import { getBuildingDisplayName } from "../store/useAppStore";
-import { BuildingData, Lang, ReceiptRecord } from "../types";
-import { formatCurrency, formatDateTime, formatMonthLabel } from "../utils/months";
+import { Dictionary } from "./i18n";
+import { getBuildingDisplayName } from "./useAppStore";
+import { BuildingData, Lang, ReceiptRecord } from "./types";
+import { formatCurrency, formatDateTime, formatMonthLabel } from "./months";
 
 interface ReceiptsViewProps {
   t: Dictionary;
