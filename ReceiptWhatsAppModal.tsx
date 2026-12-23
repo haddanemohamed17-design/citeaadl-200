@@ -12,16 +12,19 @@ import {
 } from "lucide-react";
 import { Dictionary } from "./i18n";
 import { getBuildingDisplayName } from "./useAppStore";
-import { Lang, ReceiptRecord } from "./types";
+import { BuildingData, Lang, ReceiptRecord } from "./types";
 import { getReceiptCategoryBreakdown } from "./finance";
 import { formatCurrency, formatDateTime, formatMonthLabel } from "./months";
-const generateReceiptImageBlob = async (..._args: unknown[]): Promise<Blob | null> => null;
 import { buildReceiptWhatsAppMessage, buildWhatsAppUrl } from "./whatsapp";
 
 interface ReceiptWhatsAppModalProps {
   t: Dictionary;
   lang: Lang;
   receipt: ReceiptRecord;
+  building?: BuildingData;
+  residentName?: string;
+  residentPhone?: string;
+  canCancel?: boolean;
   onClose: () => void;
   onPrintReceipt: (receipt: ReceiptRecord) => void;
   onCancelReceipt: (receiptId: string, reason: string) => void;
@@ -32,15 +35,53 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
   t,
   lang,
   receipt,
+  building,
+  residentName,
+  residentPhone,
+  canCancel = true,
   onClose,
   onPrintReceipt,
   onCancelReceipt,
   onToast,
 }) => {
   const bName = getBuildingDisplayName(receipt.buildingId, lang);
-  const waText = useMemo(() => buildReceiptWhatsAppMessage(receipt, bName, lang), [receipt, bName, lang]);
-  const waUrl = useMemo(() => buildWhatsAppUrl(waText, receipt.phone), [waText, receipt.phone]);
   const breakdown = useMemo(() => getReceiptCategoryBreakdown(receipt), [receipt]);
+
+  const treasury = useMemo(() => {
+    const receipts = Array.isArray(building?.receipts) ? building.receipts : [];
+    const expenses = Array.isArray(building?.expenses) ? building.expenses : [];
+
+    const treasuryTotal = receipts
+      .filter((r) => r.status !== "cancelled")
+      .reduce((sum, r) => sum + (Number(r.totalAmount) || 0), 0);
+
+    const expensesTotal = expenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+
+    return {
+      treasuryTotal,
+      expensesTotal,
+      remainingBalance: treasuryTotal - expensesTotal,
+    };
+  }, [building]);
+
+  const treasuryBlock = useMemo(() => {
+    if (!building) return "";
+    return [
+      "────────────────────",
+      `🏦 *مجموع المال في خزينة العمارة:* ${formatCurrency(treasury.treasuryTotal, lang)}`,
+      `🛠️ *المصاريف:* ${formatCurrency(treasury.expensesTotal, lang)}`,
+      `💵 *الباقي:* ${formatCurrency(treasury.remainingBalance, lang)}`,
+    ].join("\n");
+  }, [building, treasury, lang]);
+
+  const waText = useMemo(() => {
+    const base = buildReceiptWhatsAppMessage(receipt, bName, lang);
+    const nameLine = residentName ? `\n👤 *الساكن:* ${residentName}` : "";
+    return `${base}${nameLine}${treasuryBlock ? `\n${treasuryBlock}` : ""}`;
+  }, [receipt, bName, lang, residentName, treasuryBlock]);
+
+  const targetPhone = residentPhone || receipt.phone;
+  const waUrl = useMemo(() => buildWhatsAppUrl(waText, targetPhone), [waText, targetPhone]);
 
   const [imgUrl, setImgUrl] = useState<string>("");
   const [imgBlob, setImgBlob] = useState<Blob | null>(null);
@@ -49,18 +90,9 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
   const [copiedText, setCopiedText] = useState(false);
 
   useEffect(() => {
-    let active = true;
-    generateReceiptImageBlob(receipt, bName, lang)
-      .then(({ blob, dataUrl }) => {
-        if (!active) return;
-        setImgBlob(blob);
-        setImgUrl(dataUrl);
-      })
-      .catch(() => null);
-    return () => {
-      active = false;
-    };
-  }, [receipt, bName, lang]);
+    setImgBlob(null);
+    setImgUrl("");
+  }, [receipt.id, receipt.status]);
 
   const handleCopyText = async () => {
     try {
@@ -69,7 +101,6 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
       onToast(t.receipts.textCopied);
       setTimeout(() => setCopiedText(false), 1800);
     } catch {
-      // Fallback textarea copy
       const el = document.createElement("textarea");
       el.value = waText;
       document.body.appendChild(el);
@@ -81,7 +112,10 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
   };
 
   const handleDownloadImage = () => {
-    if (!imgUrl) return;
+    if (!imgUrl) {
+      onPrintReceipt(receipt);
+      return;
+    }
     const a = document.createElement("a");
     a.href = imgUrl;
     a.download = `receipt-${receipt.receiptNo}.png`;
@@ -102,14 +136,16 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
   };
 
   const handleShareNative = async () => {
-    if (!imgBlob || !navigator.share) return;
-    const file = new File([imgBlob], `receipt-${receipt.receiptNo}.png`, { type: "image/png" });
+    if (!navigator.share) return;
     try {
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file], text: waText, title: receipt.receiptNo });
-      } else {
-        await navigator.share({ text: waText, title: receipt.receiptNo });
+      if (imgBlob) {
+        const file = new File([imgBlob], `receipt-${receipt.receiptNo}.png`, { type: "image/png" });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], text: waText, title: receipt.receiptNo });
+          return;
+        }
       }
+      await navigator.share({ text: waText, title: receipt.receiptNo });
     } catch {
       // User dismissed share sheet
     }
@@ -121,7 +157,7 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-5 no-print">
       <div className="w-full max-w-3xl bg-white border border-[#dde2e8] rounded-2xl shadow-xl overflow-hidden max-h-[92vh] flex flex-col">
         {/* Header */}
-        <div className="px-5 py-4 bg-[#123a63] text-white flex items-center justify-between gap-3 shrink-0">
+        <div className="px-5 py-4 bg-[#0f2942] text-white flex items-center justify-between gap-3 shrink-0">
           <div>
             <h3 className="text-base font-bold">{t.receipts.whatsappPreviewTitle}</h3>
             <p className="text-xs text-white/80 font-mono tabular-nums mt-0.5">
@@ -141,12 +177,13 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
 
         {/* Body */}
         <div className="p-5 overflow-y-auto grid grid-cols-1 md:grid-cols-12 gap-5">
-          {/* Receipt Image Preview */}
+          {/* Receipt Preview */}
           <div className="md:col-span-6 space-y-3">
             <div className="text-xs font-semibold text-[#374151] flex items-center gap-1.5">
-              <ImageIcon className="w-3.5 h-3.5 text-[#123a63]" />
+              <ImageIcon className="w-3.5 h-3.5 text-[#0f2942]" />
               <span>{t.receipts.officialReceiptTitle}</span>
             </div>
+
             {imgUrl ? (
               <img
                 src={imgUrl}
@@ -154,8 +191,33 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
                 className="w-full rounded-xl border border-[#dde2e8] shadow-sm"
               />
             ) : (
-              <div className="aspect-[1080/1260] w-full rounded-xl bg-[#f2f3f5] border border-[#dde2e8] flex items-center justify-center text-xs text-[#6b7280]">
-                {receipt.receiptNo}
+              <div className="rounded-xl bg-[#f8fafc] border border-[#dde2e8] p-4 space-y-3">
+                <div className="flex items-center justify-between border-b border-[#e5e9ef] pb-2">
+                  <span className="font-bold text-sm text-[#0f2942]">{bName}</span>
+                  <span className="font-mono text-xs text-[#5c6877]">{receipt.receiptNo}</span>
+                </div>
+                <div className="text-xs space-y-1.5 text-[#374151]">
+                  <div className="flex justify-between">
+                    <span>{t.common.apartment}</span>
+                    <span className="font-semibold">
+                      {t.residents.aptLabel} {receipt.apartmentNumber}
+                      {residentName ? ` · ${residentName}` : ""}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>{t.receipts.periodLabel}</span>
+                    <span className="font-mono">
+                      {formatMonthLabel(receipt.fromMonth, lang, true)} →{" "}
+                      {formatMonthLabel(receipt.toMonth, lang, true)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between pt-1.5 border-t border-[#e5e9ef] font-bold text-[#0f2942]">
+                    <span>{t.receipts.amountLabel}</span>
+                    <span className="font-mono tabular-nums">
+                      {formatCurrency(receipt.totalAmount, lang)}
+                    </span>
+                  </div>
+                </div>
               </div>
             )}
 
@@ -163,7 +225,7 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
               <button
                 type="button"
                 onClick={handleDownloadImage}
-                className="py-2 px-3 rounded-lg border border-[#d1d7df] bg-white hover:border-[#123a63] text-xs font-semibold text-[#123a63] inline-flex items-center justify-center gap-1.5"
+                className="py-2 px-3 rounded-lg border border-[#d1d7df] bg-white hover:border-[#0f2942] text-xs font-semibold text-[#0f2942] inline-flex items-center justify-center gap-1.5"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>{t.receipts.downloadImage}</span>
@@ -171,7 +233,7 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
               <button
                 type="button"
                 onClick={handleCopyImage}
-                className="py-2 px-3 rounded-lg border border-[#d1d7df] bg-white hover:border-[#123a63] text-xs font-semibold text-[#123a63] inline-flex items-center justify-center gap-1.5"
+                className="py-2 px-3 rounded-lg border border-[#d1d7df] bg-white hover:border-[#0f2942] text-xs font-semibold text-[#0f2942] inline-flex items-center justify-center gap-1.5"
               >
                 <Copy className="w-3.5 h-3.5" />
                 <span>{t.receipts.copyImage}</span>
@@ -193,29 +255,66 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
                 <div className="flex justify-between">
                   <span className="text-[#5c6877]">{t.receipts.periodLabel}</span>
                   <span className="font-mono">
-                    {formatMonthLabel(receipt.fromMonth, lang, true)} → {formatMonthLabel(receipt.toMonth, lang, true)}
+                    {formatMonthLabel(receipt.fromMonth, lang, true)} →{" "}
+                    {formatMonthLabel(receipt.toMonth, lang, true)}
                   </span>
                 </div>
                 {(breakdown.arrears.length > 0 || breakdown.advance.length > 0) && (
                   <div className="flex flex-wrap gap-x-3 gap-y-0.5 pt-1 border-t border-[#e5e9ef] text-[11px]">
                     {breakdown.arrears.length > 0 && (
-                      <span className="text-[#b91c1c]">{t.residents.catArrears}: {formatCurrency(breakdown.arrearsTotal, lang)}</span>
+                      <span className="text-[#b91c1c]">
+                        {t.residents.catArrears}: {formatCurrency(breakdown.arrearsTotal, lang)}
+                      </span>
                     )}
                     {breakdown.current.length > 0 && (
-                      <span className="text-[#15803d]">{t.residents.catCurrent}: {formatCurrency(breakdown.currentTotal, lang)}</span>
+                      <span className="text-[#15803d]">
+                        {t.residents.catCurrent}: {formatCurrency(breakdown.currentTotal, lang)}
+                      </span>
                     )}
                     {breakdown.advance.length > 0 && (
-                      <span className="text-[#1d4ed8]">{t.residents.catAdvance}: {formatCurrency(breakdown.advanceTotal, lang)}</span>
+                      <span className="text-[#1d4ed8]">
+                        {t.residents.catAdvance}: {formatCurrency(breakdown.advanceTotal, lang)}
+                      </span>
                     )}
                   </div>
                 )}
-                <div className="flex justify-between pt-1 border-t border-[#e5e9ef] text-sm font-bold text-[#123a63]">
+                <div className="flex justify-between pt-1 border-t border-[#e5e9ef] text-sm font-bold text-[#0f2942]">
                   <span>{t.receipts.amountLabel}</span>
-                  <span className="font-mono tabular-nums">{formatCurrency(receipt.totalAmount, lang)}</span>
+                  <span className="font-mono tabular-nums">
+                    {formatCurrency(receipt.totalAmount, lang)}
+                  </span>
                 </div>
               </div>
 
-              {!receipt.phone && (
+              {/* ملخص الخزينة والمصاريف والباقي */}
+              {building && (
+                <div className="grid grid-cols-3 gap-2 rounded-lg bg-[#f8fafc] border border-[#dde2e8] p-2.5 text-center">
+                  <div>
+                    <div className="text-[10px] text-[#5c6877]">خزينة العمارة</div>
+                    <div className="text-xs font-bold font-mono tabular-nums text-[#0f2942] mt-0.5">
+                      {formatCurrency(treasury.treasuryTotal, lang)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-[#5c6877]">المصاريف</div>
+                    <div className="text-xs font-bold font-mono tabular-nums text-[#b91c1c] mt-0.5">
+                      {formatCurrency(treasury.expensesTotal, lang)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-[#5c6877]">الباقي</div>
+                    <div
+                      className={`text-xs font-bold font-mono tabular-nums mt-0.5 ${
+                        treasury.remainingBalance < 0 ? "text-[#b91c1c]" : "text-[#15803d]"
+                      }`}
+                    >
+                      {formatCurrency(treasury.remainingBalance, lang)}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {!targetPhone && (
                 <div className="text-[11px] font-medium text-[#b45309] bg-[#fffbeb] border border-[#f59e0b]/40 rounded-lg p-2.5">
                   {t.receipts.noPhoneWarning}
                 </div>
@@ -227,7 +326,7 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
                   <button
                     type="button"
                     onClick={handleCopyText}
-                    className="text-xs font-semibold text-[#123a63] hover:underline inline-flex items-center gap-1"
+                    className="text-xs font-semibold text-[#0f2942] hover:underline inline-flex items-center gap-1"
                   >
                     {copiedText ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                     <span>{t.receipts.copyText}</span>
@@ -257,7 +356,7 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
                 <button
                   type="button"
                   onClick={handleShareNative}
-                  className="w-full py-2.5 px-4 rounded-lg bg-[#123a63] hover:bg-[#0c2845] text-white text-xs font-semibold inline-flex items-center justify-center gap-2"
+                  className="w-full py-2.5 px-4 rounded-lg bg-[#0f2942] hover:bg-[#091b2c] text-white text-xs font-semibold inline-flex items-center justify-center gap-2"
                 >
                   <Share2 className="w-4 h-4" />
                   <span>{t.receipts.shareImage}</span>
@@ -268,13 +367,13 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
                 <button
                   type="button"
                   onClick={() => onPrintReceipt(receipt)}
-                  className="py-2 px-3 rounded-lg border border-[#123a63] text-[#123a63] hover:bg-[#edf2f7] text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                  className="py-2 px-3 rounded-lg border border-[#0f2942] text-[#0f2942] hover:bg-[#edf2f7] text-xs font-semibold inline-flex items-center justify-center gap-1.5"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span>{t.receipts.printPdf}</span>
                 </button>
 
-                {receipt.status === "active" && (
+                {receipt.status === "active" && canCancel && (
                   <button
                     type="button"
                     onClick={() => setShowCancelBox((v) => !v)}
@@ -286,9 +385,11 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
                 )}
               </div>
 
-              {showCancelBox && receipt.status === "active" && (
+              {showCancelBox && receipt.status === "active" && canCancel && (
                 <div className="rounded-lg border border-[#fecaca] bg-[#fef2f2] p-3 space-y-2">
-                  <div className="text-xs font-bold text-[#991b1b]">{t.receipts.cancelConfirmTitle}</div>
+                  <div className="text-xs font-bold text-[#991b1b]">
+                    {t.receipts.cancelConfirmTitle}
+                  </div>
                   <p className="text-[11px] text-[#991b1b]/85">{t.receipts.cancelledNotice}</p>
                   <input
                     type="text"
