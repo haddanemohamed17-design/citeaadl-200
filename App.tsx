@@ -1,0 +1,610 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  Building2,
+  FileBarChart2,
+  KeyRound,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Receipt,
+  Settings,
+  Users,
+  Wallet,
+  WifiOff,
+  X,
+} from "lucide-react";
+import { ArrearsView } from "./components/ArrearsView";
+import { BuildingsDashboard } from "./components/BuildingsDashboard";
+import { ChangePasswordModal } from "./components/ChangePasswordModal";
+import { ExpensesView } from "./components/ExpensesView";
+import { LoginScreen } from "./components/LoginScreen";
+import { PrintDocument, PrintPayload } from "./components/PrintDocument";
+import { PWAInstallButton } from "./components/PWAInstallButton";
+import { ReceiptsView } from "./components/ReceiptsView";
+import { ReceiptWhatsAppModal } from "./components/ReceiptWhatsAppModal";
+import { ResidentsView } from "./components/ResidentsView";
+import { SettingsView } from "./components/SettingsView";
+import { StatementsView } from "./components/StatementsView";
+import { useOnlineStatus } from "./hooks/usePWAInstall";
+import { TRANSLATIONS } from "./i18n";
+import { getBuildingDisplayName, useAppStore } from "./store/useAppStore";
+import { BuildingId, Lang, NavTab, ReceiptRecord } from "./types";
+import {
+  BUILDING_IDS,
+  computeBuildingArrears,
+  computeBuildingMonthSummary,
+  computeTotalsSummary,
+} from "./utils/finance";
+
+export default function App() {
+  const store = useAppStore();
+  const isOnline = useOnlineStatus();
+  const { db, authAccount, remembered, isAuthenticated, queueCount } = store;
+  const lang: Lang = db.lang;
+  const t = TRANSLATIONS[lang];
+
+  const [activeTab, setActiveTab] = useState<NavTab>("dashboard");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [showChangePassword, setShowChangePassword] = useState(false);
+  const [activeReceiptModal, setActiveReceiptModal] = useState<ReceiptRecord | null>(null);
+  const [preselectedApt, setPreselectedApt] = useState<number | null>(null);
+  const [printPayload, setPrintPayload] = useState<PrintPayload>(null);
+  const [toast, setToast] = useState<string>("");
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const id = window.setTimeout(() => setToast(""), 3000);
+    return () => window.clearTimeout(id);
+  }, [toast]);
+
+  const activeBuilding = db.buildings[db.selectedBuildingId];
+  const activeMonth = db.settings.activeMonth;
+
+  // Compute all 5 buildings summaries for Dashboard & Alerts
+  const summaries = useMemo(
+    () => BUILDING_IDS.map((id) => computeBuildingMonthSummary(db.buildings[id], activeMonth, db.settings)),
+    [db.buildings, activeMonth, db.settings]
+  );
+
+  const totals = useMemo(() => computeTotalsSummary(summaries, activeMonth), [summaries, activeMonth]);
+
+  const alertCounts = useMemo(() => {
+    const counts = {} as Record<BuildingId, number>;
+    for (const id of BUILDING_IDS) {
+      counts[id] = computeBuildingArrears(db.buildings[id], activeMonth, db.settings).alertCount;
+    }
+    return counts;
+  }, [db.buildings, activeMonth, db.settings]);
+
+  const selectedAlerts = alertCounts[db.selectedBuildingId] || 0;
+
+  // Keep active receipt modal fresh if cancelled while open
+  useEffect(() => {
+    if (!activeReceiptModal) return;
+    const latest = db.buildings[activeReceiptModal.buildingId].receipts.find(
+      (r) => r.id === activeReceiptModal.id
+    );
+    if (latest && latest !== activeReceiptModal) {
+      setActiveReceiptModal(latest);
+    }
+  }, [db.buildings, activeReceiptModal]);
+
+  // Isolated PDF print trigger
+  const triggerPrint = useCallback((payload: PrintPayload) => {
+    setPrintPayload(payload);
+    window.setTimeout(() => {
+      window.print();
+    }, 80);
+  }, []);
+
+  const handlePrintReceipt = useCallback(
+    (receipt: ReceiptRecord) => {
+      triggerPrint({
+        kind: "receipt",
+        receipt,
+        buildingName: getBuildingDisplayName(receipt.buildingId, lang),
+      });
+    },
+    [triggerPrint, lang]
+  );
+
+  const handlePrintStatement = useCallback(
+    (allBuildings: boolean) => {
+      const summary = allBuildings
+        ? totals
+        : computeBuildingMonthSummary(activeBuilding, activeMonth, db.settings);
+      const expenses = allBuildings
+        ? BUILDING_IDS.flatMap((id) =>
+            db.buildings[id].expenses.filter((e) => e.month === activeMonth)
+          )
+        : activeBuilding.expenses.filter((e) => e.month === activeMonth);
+      const receipts = allBuildings
+        ? BUILDING_IDS.flatMap((id) =>
+            db.buildings[id].receipts.filter((r) => r.recordedMonth === activeMonth)
+          )
+        : activeBuilding.receipts.filter((r) => r.recordedMonth === activeMonth);
+
+      triggerPrint({
+        kind: "statement",
+        summary,
+        buildingName: getBuildingDisplayName(activeBuilding.id, lang),
+        allBuildings,
+        expenses,
+        receipts,
+      });
+    },
+    [totals, activeBuilding, activeMonth, db.settings, db.buildings, lang, triggerPrint]
+  );
+
+  const handleReceiptIssued = useCallback(
+    (receipt: ReceiptRecord) => {
+      if (db.settings.autoOpenReceiptModal) {
+        setActiveReceiptModal(receipt);
+      }
+    },
+    [db.settings.autoOpenReceiptModal]
+  );
+
+  const handleNavigate = (tab: NavTab) => {
+    setActiveTab(tab);
+    setMobileMenuOpen(false);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  if (!isAuthenticated) {
+    return (
+      <LoginScreen
+        t={t}
+        lang={lang}
+        onChangeLang={store.setLang}
+        authAccount={authAccount}
+        prefill={store.getRememberedPlainForPrefill()}
+        rememberedEnabled={Boolean(remembered?.enabled)}
+        onSetup={store.setupAccount}
+        onSignIn={store.signIn}
+      />
+    );
+  }
+
+  const navItems: { id: NavTab; label: string; icon: typeof LayoutDashboard; badge?: number }[] = [
+    { id: "dashboard", label: t.nav.dashboard, icon: LayoutDashboard },
+    { id: "residents", label: t.nav.residents, icon: Users },
+    { id: "arrears", label: t.nav.arrears, icon: AlertTriangle, badge: selectedAlerts || undefined },
+    { id: "receipts", label: t.nav.receipts, icon: Receipt },
+    { id: "expenses", label: t.nav.expenses, icon: Wallet },
+    { id: "statements", label: t.nav.statements, icon: FileBarChart2 },
+    { id: "settings", label: t.nav.settings, icon: Settings },
+  ];
+
+  const mobileTabs: NavTab[] = ["dashboard", "residents", "arrears", "receipts", "statements"];
+
+  return (
+    <>
+      <div className="no-print min-h-screen bg-[#f2f3f5] flex">
+        {/* Desktop Sidebar */}
+        <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 lg:start-0 bg-[#123a63] text-white z-30">
+          {/* Brand block */}
+          <div className="px-5 py-5 border-b border-white/10">
+            <div className="flex items-center gap-3">
+              <img src="/icon.svg" alt={t.appName} className="w-10 h-10 rounded-xl shrink-0" />
+              <div className="min-w-0">
+                <div className="font-bold text-base truncate">{t.appName}</div>
+                <div className="text-[11px] text-white/70 truncate">
+                  {lang === "ar" ? "حي عدل – ثنية الحد" : "AADL – Theniet El Had"}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Building Selector 1..5 */}
+          <div className="px-4 py-3.5 border-b border-white/10">
+            <div className="text-[11px] text-white/70 font-medium mb-2 flex items-center gap-1.5">
+              <Building2 className="w-3.5 h-3.5 text-[#e5c16a]" />
+              <span>{t.common.building}</span>
+            </div>
+            <div className="grid grid-cols-5 gap-1">
+              {BUILDING_IDS.map((id) => {
+                const active = db.selectedBuildingId === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => store.selectBuilding(id)}
+                    className={`h-9 rounded-md text-xs font-bold font-mono tabular-nums transition-colors ${
+                      active
+                        ? "bg-white text-[#123a63]"
+                        : "bg-white/10 text-white hover:bg-white/20"
+                    }`}
+                  >
+                    {id}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Navigation */}
+          <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleNavigate(item.id)}
+                  className={`w-full px-3.5 py-2.5 rounded-lg text-sm font-medium flex items-center justify-between transition-colors whitespace-nowrap ${
+                    active
+                      ? "bg-white text-[#123a63] font-semibold"
+                      : "text-white/85 hover:bg-white/10 hover:text-white"
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  {item.badge !== undefined && (
+                    <span
+                      className={`text-xs font-mono tabular-nums font-bold ${
+                        active ? "text-[#b91c1c]" : "text-[#fcd34d]"
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Sidebar Footer */}
+          <div className="p-4 border-t border-white/10 space-y-2">
+            <PWAInstallButton t={t} variant="dark" />
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowChangePassword(true)}
+                className="flex-1 py-2 px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-medium text-white inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                <span className="truncate">{t.changePasswordBtn}</span>
+              </button>
+              <button
+                type="button"
+                onClick={store.signOut}
+                title={t.signOutBtn}
+                className="p-2 rounded-lg bg-white/10 hover:bg-[#dc2626] text-white transition-colors"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </aside>
+
+        {/* Main Content Area */}
+        <div className="flex-1 flex flex-col min-w-0 lg:ps-64">
+          {/* Sticky Top Bar (compact h-14) */}
+          <header className="sticky top-0 z-20 h-14 bg-white border-b border-[#dde2e8] px-4 sm:px-6 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                aria-label="Menu"
+                className="lg:hidden p-2 -ms-2 rounded-lg text-[#123a63] hover:bg-[#f2f3f5]"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+
+              <span className="font-bold text-sm text-[#123a63] whitespace-nowrap truncate">
+                {getBuildingDisplayName(db.selectedBuildingId, lang)} · {activeMonth}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {/* Mobile building quick switch */}
+              <select
+                value={db.selectedBuildingId}
+                onChange={(e) => store.selectBuilding(Number(e.target.value) as BuildingId)}
+                aria-label={t.common.building}
+                className="lg:hidden h-8 px-2 rounded-md border border-[#d1d7df] bg-[#f8fafc] text-xs font-semibold text-[#123a63]"
+              >
+                {BUILDING_IDS.map((id) => (
+                  <option key={id} value={id}>
+                    {id}
+                  </option>
+                ))}
+              </select>
+
+              {/* Language selector */}
+              <div className="inline-flex items-center bg-[#f2f3f5] rounded-lg p-0.5">
+                {(["ar", "fr", "en"] as Lang[]).map((code) => (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() => store.setLang(code)}
+                    className={`px-2 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap ${
+                      lang === code ? "bg-white text-[#123a63] shadow-sm" : "text-[#4b5563]"
+                    }`}
+                  >
+                    {code === "ar" ? "ع" : code.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </header>
+
+          {/* Main Workspace */}
+          <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7 pb-24 lg:pb-10">
+            {activeTab === "dashboard" && (
+              <BuildingsDashboard
+                t={t}
+                lang={lang}
+                activeMonth={activeMonth}
+                selectedBuildingId={db.selectedBuildingId}
+                summaries={summaries}
+                totals={totals}
+                alertCounts={alertCounts}
+                onSelectBuilding={(id, goToTab) => {
+                  store.selectBuilding(id);
+                  if (goToTab) handleNavigate(goToTab);
+                }}
+                onNavigate={handleNavigate}
+                onChangeMonth={(month) => store.updateSettings({ activeMonth: month })}
+              />
+            )}
+
+            {activeTab === "residents" && (
+              <ResidentsView
+                t={t}
+                lang={lang}
+                building={activeBuilding}
+                settings={db.settings}
+                preselectedAptForPayment={preselectedApt}
+                onClearPreselectedApt={() => setPreselectedApt(null)}
+                onToggleShowAllMonths={(val) => store.updateSettings({ showAllMonths: val })}
+                onUpdateApartment={store.updateApartment}
+                onRecordPayment={store.recordPayment}
+                onReceiptIssued={handleReceiptIssued}
+                onToast={showToast}
+              />
+            )}
+
+            {activeTab === "arrears" && (
+              <ArrearsView
+                t={t}
+                lang={lang}
+                building={activeBuilding}
+                settings={db.settings}
+                onPayNow={(aptNo) => {
+                  setPreselectedApt(aptNo);
+                  handleNavigate("residents");
+                }}
+                onSwitchToStartMonth={(month) => store.updateSettings({ activeMonth: month })}
+              />
+            )}
+
+            {activeTab === "receipts" && (
+              <ReceiptsView
+                t={t}
+                lang={lang}
+                building={activeBuilding}
+                activeMonth={activeMonth}
+                onOpenReceipt={(r) => setActiveReceiptModal(r)}
+                onPrintReceipt={handlePrintReceipt}
+              />
+            )}
+
+            {activeTab === "expenses" && (
+              <ExpensesView
+                t={t}
+                lang={lang}
+                building={activeBuilding}
+                activeMonth={activeMonth}
+                onAddExpense={store.addExpense}
+                onCancelExpense={store.cancelExpense}
+                onToast={showToast}
+              />
+            )}
+
+            {activeTab === "statements" && (
+              <StatementsView
+                t={t}
+                lang={lang}
+                db={db}
+                building={activeBuilding}
+                settings={db.settings}
+                queueCount={queueCount}
+                onPrintStatement={handlePrintStatement}
+                onExportBackup={store.exportBackupJson}
+                onImportBackup={store.importBackupJson}
+                onSyncBackup={store.triggerCloudSync}
+                onToast={showToast}
+              />
+            )}
+
+            {activeTab === "settings" && (
+              <SettingsView
+                t={t}
+                lang={lang}
+                building={activeBuilding}
+                settings={db.settings}
+                lastCloudSyncAt={db.lastCloudSyncAt}
+                queueCount={queueCount}
+                isOnline={isOnline}
+                onChangeLang={store.setLang}
+                onUpdateSettings={store.updateSettings}
+                onUpdateBuildingMonthConfig={store.updateBuildingMonthConfig}
+                onOpenChangePassword={() => setShowChangePassword(true)}
+                onSignOut={store.signOut}
+                onSyncNow={store.triggerCloudSync}
+                onToast={showToast}
+              />
+            )}
+          </main>
+        </div>
+
+        {/* Mobile Drawer */}
+        {mobileMenuOpen && (
+          <div className="fixed inset-0 z-50 lg:hidden flex">
+            <div
+              className="fixed inset-0 bg-black/45"
+              onClick={() => setMobileMenuOpen(false)}
+            />
+            <div className="relative w-72 max-w-[82vw] bg-[#123a63] text-white h-full flex flex-col shadow-xl">
+              <div className="px-4 py-4 border-b border-white/10 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <img src="/icon.svg" alt={t.appName} className="w-8 h-8 rounded-lg" />
+                  <span className="font-bold text-sm">{t.appName}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="p-1.5 rounded-lg bg-white/10 text-white"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="px-4 py-3 border-b border-white/10">
+                <div className="grid grid-cols-5 gap-1">
+                  {BUILDING_IDS.map((id) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => store.selectBuilding(id)}
+                      className={`h-9 rounded-md text-xs font-bold font-mono ${
+                        db.selectedBuildingId === id
+                          ? "bg-white text-[#123a63]"
+                          : "bg-white/10 text-white"
+                      }`}
+                    >
+                      {id}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-1">
+                {navItems.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleNavigate(item.id)}
+                      className={`w-full px-3 py-2.5 rounded-lg text-sm font-medium flex items-center justify-between ${
+                        active ? "bg-white text-[#123a63] font-semibold" : "text-white/90"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Icon className="w-4 h-4" />
+                        <span>{item.label}</span>
+                      </span>
+                      {item.badge !== undefined && (
+                        <span className="font-mono text-xs font-bold">{item.badge}</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </nav>
+
+              <div className="p-4 border-t border-white/10 space-y-2">
+                <PWAInstallButton t={t} variant="dark" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setShowChangePassword(true);
+                  }}
+                  className="w-full py-2.5 px-3 rounded-lg bg-white/10 text-white text-xs font-medium flex items-center justify-center gap-2"
+                >
+                  <KeyRound className="w-3.5 h-3.5" />
+                  <span>{t.changePasswordBtn}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={store.signOut}
+                  className="w-full py-2.5 px-3 rounded-lg bg-white/10 hover:bg-[#dc2626] text-white text-xs font-medium flex items-center justify-center gap-2"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>{t.signOutBtn}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Mobile Bottom Navigation Bar (5 concise destinations, compact height) */}
+        <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-[#dde2e8] grid grid-cols-5 pb-safe">
+          {mobileTabs.map((tabId) => {
+            const item = navItems.find((n) => n.id === tabId)!;
+            const Icon = item.icon;
+            const active = activeTab === tabId;
+            return (
+              <button
+                key={tabId}
+                type="button"
+                onClick={() => handleNavigate(tabId)}
+                className={`h-14 flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${
+                  active ? "text-[#123a63]" : "text-[#6b7280]"
+                }`}
+              >
+                <Icon className="w-5 h-5" />
+                <span className="truncate max-w-[68px]">{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Modals */}
+        {showChangePassword && (
+          <ChangePasswordModal
+            t={t}
+            onClose={() => setShowChangePassword(false)}
+            onChangePassword={store.changePassword}
+            onSuccessToast={showToast}
+          />
+        )}
+
+        {activeReceiptModal && (
+          <ReceiptWhatsAppModal
+            t={t}
+            lang={lang}
+            receipt={activeReceiptModal}
+            onClose={() => setActiveReceiptModal(null)}
+            onPrintReceipt={handlePrintReceipt}
+            onCancelReceipt={(id, reason) => {
+              store.cancelReceipt(activeReceiptModal.buildingId, id, reason);
+              showToast(t.receipts.statusCancelled);
+            }}
+            onToast={showToast}
+          />
+        )}
+
+        {/* Offline Banner */}
+        {!isOnline && (
+          <div className="fixed bottom-16 lg:bottom-4 start-4 z-40 rounded-lg bg-[#b45309] text-white px-3.5 py-2 text-xs font-medium shadow-lg inline-flex items-center gap-2">
+            <WifiOff className="w-3.5 h-3.5" />
+            <span>{t.settings.offlineBanner}</span>
+          </div>
+        )}
+
+        {/* Toast */}
+        {toast && (
+          <div className="fixed top-16 end-4 z-50 rounded-lg bg-[#123a63] text-white px-4 py-2.5 text-xs font-semibold shadow-lg">
+            {toast}
+          </div>
+        )}
+      </div>
+
+      {/* Isolated Printable PDF Document */}
+      <PrintDocument t={t} lang={lang} payload={printPayload} />
+    </>
+  );
+}
