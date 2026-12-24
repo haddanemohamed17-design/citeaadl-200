@@ -1,9 +1,17 @@
 import React, { useMemo, useState } from "react";
-import { Eye, MessageCircle, Printer, Receipt } from "lucide-react";
+import {
+  Ban,
+  Calendar,
+  CheckCircle2,
+  Eye,
+  Printer,
+  Receipt,
+  Search,
+} from "lucide-react";
 import { Dictionary } from "./i18n";
 import { getBuildingDisplayName } from "./useAppStore";
 import { BuildingData, Lang, ReceiptRecord } from "./types";
-import { formatCurrency, formatDateTime, formatMonthLabel } from "./months";
+import { formatCurrency, formatMonthLabel } from "./months";
 
 interface ReceiptsViewProps {
   t: Dictionary;
@@ -22,163 +30,217 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({
   onOpenReceipt,
   onPrintReceipt,
 }) => {
-  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "cancelled">("all");
-  const [scope, setScope] = useState<"month" | "all">("month");
+  const [search, setSearch] = useState("");
+  const [monthOnly, setMonthOnly] = useState(true);
+  const [hideCancelled, setHideCancelled] = useState(false);
 
-  const list = useMemo(() => {
-    return building.receipts.filter((r) => {
-      if (scope === "month" && r.recordedMonth !== activeMonth) return false;
-      if (statusFilter !== "all" && r.status !== statusFilter) return false;
-      return true;
+  const receipts = Array.isArray(building?.receipts) ? building.receipts : [];
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return receipts.filter((r) => {
+      const isCancelled = Boolean(r.cancelledAt || r.status === "cancelled");
+      if (hideCancelled && isCancelled) return false;
+      if (monthOnly && r.recordedMonth !== activeMonth) return false;
+      if (!q) return true;
+      return (
+        String(r.receiptNumber || r.id).toLowerCase().includes(q) ||
+        String(r.apartmentNumber).includes(q)
+      );
     });
-  }, [building.receipts, activeMonth, scope, statusFilter]);
+  }, [receipts, search, monthOnly, hideCancelled, activeMonth]);
 
-  const activeSum = useMemo(
-    () => list.filter((r) => r.status === "active").reduce((s, r) => s + r.totalAmount, 0),
-    [list]
+  const activeTotal = useMemo(
+    () =>
+      filtered
+        .filter((r) => !r.cancelledAt && r.status !== "cancelled")
+        .reduce((sum, r) => sum + (r.totalAmount || 0), 0),
+    [filtered]
   );
 
+  const buildingName = getBuildingDisplayName(building.id, lang);
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
+      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-[#123a63]">{t.receipts.title}</h1>
-          <p className="text-xs text-[#5c6877] mt-1">
-            {getBuildingDisplayName(building.id, lang)} · {formatMonthLabel(activeMonth, lang)} ·{" "}
-            <span className="font-mono tabular-nums font-semibold text-[#15803d]">
-              {formatCurrency(activeSum, lang)}
+          <div className="inline-flex items-center gap-2 text-[11px] font-semibold text-indigo-700 bg-indigo-500/10 px-2.5 py-1 rounded-full mb-2">
+            <span>{buildingName}</span>
+            <span className="text-indigo-300">·</span>
+            <span className="font-mono tabular-nums">
+              {formatMonthLabel(activeMonth, lang)}
             </span>
-          </p>
+          </div>
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
+            {t.nav.receipts}
+          </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 p-1 bg-white border border-[#dde2e8] rounded-lg">
-            <button
-              type="button"
-              onClick={() => setScope("month")}
-              className={`px-3 py-1 rounded-md text-xs font-semibold ${
-                scope === "month" ? "bg-[#123a63] text-white" : "text-[#4b5563]"
-              }`}
-            >
-              {activeMonth}
-            </button>
-            <button
-              type="button"
-              onClick={() => setScope("all")}
-              className={`px-3 py-1 rounded-md text-xs font-semibold ${
-                scope === "all" ? "bg-[#123a63] text-white" : "text-[#4b5563]"
-              }`}
-            >
-              {t.receipts.filterAll}
-            </button>
+        <div className="bg-white border border-slate-200/80 rounded-2xl px-4 py-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+          <div className="text-[10px] font-medium text-slate-500">
+            {lang === "ar" ? "إجمالي الوصلات السارية" : "Active Receipts Total"}
           </div>
-
-          <div className="flex items-center gap-1 p-1 bg-white border border-[#dde2e8] rounded-lg">
-            {(
-              [
-                ["all", t.receipts.filterAll],
-                ["active", t.receipts.filterActive],
-                ["cancelled", t.receipts.filterCancelled],
-              ] as ["all" | "active" | "cancelled", string][]
-            ).map(([k, label]) => (
-              <button
-                key={k}
-                type="button"
-                onClick={() => setStatusFilter(k)}
-                className={`px-3 py-1 rounded-md text-xs font-semibold ${
-                  statusFilter === k ? "bg-[#123a63] text-white" : "text-[#4b5563]"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
+          <div className="text-base font-bold font-mono tabular-nums text-emerald-700">
+            {formatCurrency(activeTotal, lang)}
           </div>
         </div>
       </div>
 
-      <div className="bg-white border border-[#dde2e8] rounded-xl overflow-hidden">
-        {list.length === 0 ? (
-          <div className="p-10 text-center space-y-2">
-            <Receipt className="w-9 h-9 text-[#9ca3af] mx-auto" />
-            <div className="text-sm font-bold text-[#111827]">{t.receipts.emptyTitle}</div>
-            <p className="text-xs text-[#5c6877] max-w-md mx-auto">{t.receipts.emptySubtitle}</p>
+      {/* Toolbar */}
+      <div className="bg-white border border-slate-200/80 rounded-2xl p-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col md:flex-row items-stretch md:items-center gap-3">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={
+              lang === "ar" ? "بحث برقم الوصل أو الشقة..." : "Search by receipt or unit..."
+            }
+            className="w-full h-10 ps-10 pe-3 rounded-xl border border-slate-200/80 bg-slate-50/70 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 focus:bg-white transition-all"
+          />
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={() => setMonthOnly((v) => !v)}
+            className={`h-10 px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-2 transition-colors ${
+              monthOnly
+                ? "bg-indigo-600 text-white border-indigo-600"
+                : "bg-white text-slate-700 border-slate-200/80 hover:bg-slate-50"
+            }`}
+          >
+            <Calendar className="w-4 h-4" />
+            <span>
+              {monthOnly
+                ? lang === "ar"
+                  ? "الشهر النشط"
+                  : "Active month"
+                : lang === "ar"
+                  ? "كل الأشهر"
+                  : "All months"}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setHideCancelled((v) => !v)}
+            className={`h-10 px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-2 transition-colors ${
+              hideCancelled
+                ? "bg-slate-900 text-white border-slate-900"
+                : "bg-white text-slate-700 border-slate-200/80 hover:bg-slate-50"
+            }`}
+          >
+            <Ban className="w-4 h-4" />
+            <span>
+              {lang === "ar" ? "إخفاء الملغاة" : "Hide cancelled"}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {/* Table */}
+      <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
+        {filtered.length === 0 ? (
+          <div className="p-12 text-center text-sm text-slate-500 flex flex-col items-center gap-2">
+            <Receipt className="w-5 h-5 text-slate-400" />
+            <span>
+              {lang === "ar" ? "لا توجد وصلات مطابقة." : "No matching receipts found."}
+            </span>
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm border-collapse min-w-[740px]">
+            <table className="w-full text-sm border-collapse min-w-[680px]">
               <thead>
-                <tr className="bg-[#f8fafc] border-b border-[#eaedf2] text-xs font-semibold text-[#4b5563]">
-                  <th className="py-3 px-4 text-start">{t.receipts.receiptNo}</th>
-                  <th className="py-3 px-4 text-start">{t.receipts.dateTime}</th>
+                <tr className="bg-slate-50/80 border-b border-slate-200/70 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <th className="py-3 px-4 text-start">{t.receipts?.number ?? "N°"}</th>
                   <th className="py-3 px-4 text-start">{t.common.apartment}</th>
-                  <th className="py-3 px-4 text-start">{t.receipts.periodLabel}</th>
-                  <th className="py-3 px-4 text-end">{t.receipts.amountLabel}</th>
-                  <th className="py-3 px-4 text-center">{t.common.status}</th>
+                  <th className="py-3 px-4 text-start">
+                    {lang === "ar" ? "الفترة" : "Period"}
+                  </th>
+                  <th className="py-3 px-4 text-start">{t.common.status}</th>
+                  <th className="py-3 px-4 text-start">
+                    {lang === "ar" ? "المبلغ" : "Amount"}
+                  </th>
                   <th className="py-3 px-4 text-end">{t.common.actions}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#eef1f5]">
-                {list.map((r) => (
-                  <tr
-                    key={r.id}
-                    className={r.status === "cancelled" ? "bg-[#fef2f2]/40 text-[#6b7280]" : "hover:bg-[#f8fafc]"}
-                  >
-                    <td className="py-3 px-4 font-mono tabular-nums font-semibold text-[#123a63]">
-                      {r.receiptNo}
-                    </td>
-                    <td className="py-3 px-4 font-mono tabular-nums text-xs text-[#4b5563]">
-                      {formatDateTime(r.createdAt, lang)}
-                    </td>
-                    <td className="py-3 px-4">
-                      <span className="font-semibold text-[#111827]">
-                        {t.residents.aptLabel} {r.apartmentNumber}
-                      </span>
-                      {r.residentName && (
-                        <span className="text-xs text-[#5c6877] block">{r.residentName}</span>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-xs font-mono tabular-nums">
-                      {r.fromMonth === r.toMonth
-                        ? r.fromMonth
-                        : `${r.fromMonth} → ${r.toMonth}`}{" "}
-                      ({r.items.length})
-                    </td>
-                    <td
-                      className={`py-3 px-4 text-end font-mono tabular-nums font-bold ${
-                        r.status === "cancelled" ? "line-through text-[#9ca3af]" : "text-[#111827]"
+              <tbody className="divide-y divide-slate-100">
+                {filtered.map((r) => {
+                  const isCancelled = Boolean(r.cancelledAt || r.status === "cancelled");
+                  const period =
+                    r.fromMonth && r.toMonth && r.fromMonth !== r.toMonth
+                      ? `${r.fromMonth} → ${r.toMonth}`
+                      : r.fromMonth || r.recordedMonth;
+
+                  return (
+                    <tr
+                      key={r.id}
+                      className={`transition-colors ${
+                        isCancelled ? "bg-slate-50/60" : "hover:bg-slate-50/80"
                       }`}
                     >
-                      {formatCurrency(r.totalAmount, lang)}
-                    </td>
-                    <td className="py-3 px-4 text-center text-xs font-bold">
-                      {r.status === "cancelled" ? (
-                        <span className="text-[#b91c1c]">{t.receipts.statusCancelled}</span>
-                      ) : (
-                        <span className="text-[#15803d]">{t.receipts.statusActive}</span>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-end whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => onOpenReceipt(r)}
-                          className="px-2.5 py-1.5 rounded-lg bg-[#123a63] hover:bg-[#0c2845] text-white text-xs font-semibold inline-flex items-center gap-1"
+                      <td className="py-3 px-4 font-mono tabular-nums font-bold text-slate-900 whitespace-nowrap">
+                        {r.receiptNumber || r.id}
+                      </td>
+                      <td className="py-3 px-4 font-mono tabular-nums text-slate-800 whitespace-nowrap">
+                        {t.residents.aptLabel} {r.apartmentNumber}
+                      </td>
+                      <td className="py-3 px-4 font-mono tabular-nums text-xs text-slate-600 whitespace-nowrap">
+                        {period}
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${
+                            isCancelled
+                              ? "bg-rose-500/10 text-rose-700 border border-rose-200/80"
+                              : "bg-emerald-500/10 text-emerald-700 border border-emerald-200/80"
+                          }`}
                         >
-                          <Eye className="w-3.5 h-3.5" />
-                          <MessageCircle className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onPrintReceipt(r)}
-                          title={t.receipts.printPdf}
-                          className="p-1.5 rounded-lg border border-[#d1d7df] bg-white text-[#123a63] hover:border-[#123a63]"
-                        >
-                          <Printer className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                          {isCancelled ? (
+                            <Ban className="w-3 h-3" />
+                          ) : (
+                            <CheckCircle2 className="w-3 h-3" />
+                          )}
+                          {isCancelled
+                            ? t.receipts.statusCancelled
+                            : lang === "ar"
+                              ? "ساري"
+                              : "Active"}
+                        </span>
+                      </td>
+                      <td
+                        className={`py-3 px-4 font-mono tabular-nums font-semibold whitespace-nowrap ${
+                          isCancelled ? "line-through text-slate-400" : "text-slate-900"
+                        }`}
+                      >
+                        {formatCurrency(r.totalAmount, lang)}
+                      </td>
+                      <td className="py-3 px-4 text-end whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onOpenReceipt(r)}
+                            className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1 transition-colors"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>{lang === "ar" ? "عرض" : "View"}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onPrintReceipt(r)}
+                            title={lang === "ar" ? "طباعة" : "Print"}
+                            className="p-2 rounded-xl border border-slate-200/80 bg-white hover:bg-slate-50 text-slate-700 transition-colors"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
