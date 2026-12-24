@@ -18,3 +18,5 @@ View your app in AI Studio: https://ai.studio/apps/d370d074-82c2-4787-bd49-730a1
 2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
 3. Run the app:
    `npm run dev`
+
+<!-- Trigger Cloudflare build for Firebase Auth env vars -->
