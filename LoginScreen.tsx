@@ -158,6 +158,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
   return (
     <div className="min-h-screen bg-[#f6f7f9] text-slate-900 flex flex-col">
+      {/* Top Bar */}
       <header className="w-full max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <div className="w-9 h-9 rounded-xl bg-white border border-slate-200/80 flex items-center justify-center shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
@@ -190,6 +191,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         </div>
       </header>
 
+      {/* Centered Modern Auth Card */}
       <main className="flex-1 flex items-center justify-center px-4 py-8">
         <div className="w-full max-w-3xl bg-white border border-slate-200/80 rounded-2xl shadow-[0_8px_30px_rgba(15,23,42,0.05)] overflow-hidden">
           <div className="px-6 sm:px-8 pt-7 pb-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -206,6 +208,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </div>
 
           <div className="p-6 sm:p-8 grid grid-cols-1 md:grid-cols-12 gap-7">
+            {/* Role Selector */}
             <div className="md:col-span-5 space-y-2.5">
               <div className="text-xs font-semibold text-slate-500 px-1">
                 {lang === "ar" ? "الحسابات والأدوار" : "Roles & Accounts"}
@@ -261,6 +264,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </div>
             </div>
 
+            {/* Credentials Form */}
             <div className="md:col-span-7 flex flex-col justify-between">
               <div className="space-y-4">
                 <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
