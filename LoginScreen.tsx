@@ -40,7 +40,7 @@ function getAccountLabel(accountId: AccountId, lang: Lang): string {
 function getAccountBadge(accountId: AccountId, lang: Lang): string {
   const meta = ACCOUNT_META[accountId];
   if (meta.role === "tech_coordinator") {
-    return lang === "ar" ? "مراقبة وصيانة" : lang === "fr" ? "Maintenance" : "Monitor & Maint.";
+    return lang === "ar" ? "صيانة" : "Maintenance";
   }
   if (meta.role === "president") {
     return lang === "ar" ? "قراءة فقط" : lang === "fr" ? "Lecture seule" : "Read-only";
