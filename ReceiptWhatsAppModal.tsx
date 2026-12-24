@@ -1,34 +1,40 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
+  AlertOctagon,
   Ban,
-  Check,
+  CheckCircle2,
   Copy,
-  Download,
-  Image as ImageIcon,
+  ExternalLink,
   MessageCircle,
   Printer,
-  Share2,
+  Receipt,
   X,
 } from "lucide-react";
 import { Dictionary } from "./i18n";
 import { getBuildingDisplayName } from "./useAppStore";
 import { BuildingData, Lang, ReceiptRecord } from "./types";
-import { getReceiptCategoryBreakdown } from "./finance";
-import { formatCurrency, formatDateTime, formatMonthLabel } from "./months";
-import { buildReceiptWhatsAppMessage, buildWhatsAppUrl } from "./whatsapp";
+import { formatCurrency, formatMonthLabel } from "./months";
 
 interface ReceiptWhatsAppModalProps {
   t: Dictionary;
   lang: Lang;
   receipt: ReceiptRecord;
-  building?: BuildingData;
+  building: BuildingData;
   residentName?: string;
   residentPhone?: string;
-  canCancel?: boolean;
+  canCancel: boolean;
   onClose: () => void;
   onPrintReceipt: (receipt: ReceiptRecord) => void;
   onCancelReceipt: (receiptId: string, reason: string) => void;
   onToast: (msg: string) => void;
+}
+
+function normalizeWhatsAppPhone(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("213")) return digits;
+  if (digits.startsWith("0") && digits.length === 10) return `213${digits.slice(1)}`;
+  return digits;
 }
 
 export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
@@ -38,389 +44,330 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
   building,
   residentName,
   residentPhone,
-  canCancel = true,
+  canCancel,
   onClose,
   onPrintReceipt,
   onCancelReceipt,
   onToast,
 }) => {
-  const bName = getBuildingDisplayName(receipt.buildingId, lang);
-  const breakdown = useMemo(() => getReceiptCategoryBreakdown(receipt), [receipt]);
+  const isCancelled = Boolean(receipt.cancelledAt || receipt.status === "cancelled");
+  const buildingName = getBuildingDisplayName(building.id, lang);
 
-  const treasury = useMemo(() => {
-    const receipts = Array.isArray(building?.receipts) ? building.receipts : [];
-    const expenses = Array.isArray(building?.expenses) ? building.expenses : [];
-
-    const treasuryTotal = receipts
-      .filter((r) => r.status !== "cancelled")
-      .reduce((sum, r) => sum + (Number(r.totalAmount) || 0), 0);
-
-    const expensesTotal = expenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-
-    return {
-      treasuryTotal,
-      expensesTotal,
-      remainingBalance: treasuryTotal - expensesTotal,
-    };
-  }, [building]);
-
-  const treasuryBlock = useMemo(() => {
-    if (!building) return "";
-    return [
-      "────────────────────",
-      `🏦 *مجموع المال في خزينة العمارة:* ${formatCurrency(treasury.treasuryTotal, lang)}`,
-      `🛠️ *المصاريف:* ${formatCurrency(treasury.expensesTotal, lang)}`,
-      `💵 *الباقي:* ${formatCurrency(treasury.remainingBalance, lang)}`,
-    ].join("\n");
-  }, [building, treasury, lang]);
-
-  const waText = useMemo(() => {
-    const base = buildReceiptWhatsAppMessage(receipt, bName, lang);
-    const nameLine = residentName ? `\n👤 *الساكن:* ${residentName}` : "";
-    return `${base}${nameLine}${treasuryBlock ? `\n${treasuryBlock}` : ""}`;
-  }, [receipt, bName, lang, residentName, treasuryBlock]);
-
-  const targetPhone = residentPhone || receipt.phone;
-  const waUrl = useMemo(() => buildWhatsAppUrl(waText, targetPhone), [waText, targetPhone]);
-
-  const [imgUrl, setImgUrl] = useState<string>("");
-  const [imgBlob, setImgBlob] = useState<Blob | null>(null);
-  const [showCancelBox, setShowCancelBox] = useState(false);
-  const [cancelReason, setCancelReason] = useState("");
-  const [copiedText, setCopiedText] = useState(false);
+  const [phoneInput, setPhoneInput] = useState(residentPhone || "");
+  const [cancelMode, setCancelMode] = useState(false);
+  const [cancelReason, setCancelReason] = useState(receipt.cancelReason || "");
 
   useEffect(() => {
-    setImgBlob(null);
-    setImgUrl("");
-  }, [receipt.id, receipt.status]);
+    setPhoneInput(residentPhone || "");
+    setCancelMode(false);
+    setCancelReason(receipt.cancelReason || "");
+  }, [receipt.id, receipt.cancelReason, residentPhone]);
 
-  const handleCopyText = async () => {
+  const allocations = Array.isArray(receipt.allocations) ? receipt.allocations : [];
+  const periodText = useMemo(() => {
+    if (receipt.fromMonth && receipt.toMonth) {
+      return receipt.fromMonth === receipt.toMonth
+        ? formatMonthLabel(receipt.fromMonth, lang)
+        : `${formatMonthLabel(receipt.fromMonth, lang)} → ${formatMonthLabel(receipt.toMonth, lang)}`;
+    }
+    return formatMonthLabel(receipt.recordedMonth, lang);
+  }, [receipt.fromMonth, receipt.toMonth, receipt.recordedMonth, lang]);
+
+  const messageText = useMemo(() => {
+    const header =
+      lang === "ar"
+        ? `وصل دفع — ${t.appName}`
+        : lang === "fr"
+          ? `Reçu de paiement — ${t.appName}`
+          : `Payment Receipt — ${t.appName}`;
+
+    const lines = [
+      header,
+      `${t.receipts?.number ?? "N°"}: ${receipt.receiptNumber || receipt.id}`,
+      `${buildingName} · ${t.common.apartment} ${receipt.apartmentNumber}`,
+      residentName ? `${t.residents.residentName}: ${residentName}` : "",
+      `${lang === "ar" ? "الفترة" : "Period"}: ${periodText}`,
+      `${lang === "ar" ? "المبلغ" : "Amount"}: ${formatCurrency(receipt.totalAmount, lang)}`,
+      isCancelled
+        ? `${t.common.status}: ${t.receipts.statusCancelled}${
+            cancelReason ? ` (${cancelReason})` : ""
+          }`
+        : "",
+    ].filter(Boolean);
+
+    return lines.join("\n");
+  }, [
+    lang,
+    t,
+    receipt.receiptNumber,
+    receipt.id,
+    receipt.apartmentNumber,
+    receipt.totalAmount,
+    buildingName,
+    residentName,
+    periodText,
+    isCancelled,
+    cancelReason,
+  ]);
+
+  const normalizedPhone = normalizeWhatsAppPhone(phoneInput);
+  const whatsappUrl = useMemo(() => {
+    const encoded = encodeURIComponent(messageText);
+    return normalizedPhone
+      ? `https://wa.me/${normalizedPhone}?text=${encoded}`
+      : `https://wa.me/?text=${encoded}`;
+  }, [normalizedPhone, messageText]);
+
+  const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(waText);
-      setCopiedText(true);
-      onToast(t.receipts.textCopied);
-      setTimeout(() => setCopiedText(false), 1800);
+      await navigator.clipboard.writeText(messageText);
+      onToast(
+        lang === "ar" ? "تم نسخ نص الوصل" : lang === "fr" ? "Reçu copié" : "Receipt copied"
+      );
     } catch {
-      const el = document.createElement("textarea");
-      el.value = waText;
-      document.body.appendChild(el);
-      el.select();
-      document.execCommand("copy");
-      document.body.removeChild(el);
-      onToast(t.receipts.textCopied);
+      onToast(
+        lang === "ar" ? "تعذر النسخ تلقائياً" : "Copy failed"
+      );
     }
   };
 
-  const handleDownloadImage = () => {
-    if (!imgUrl) {
-      onPrintReceipt(receipt);
-      return;
-    }
-    const a = document.createElement("a");
-    a.href = imgUrl;
-    a.download = `receipt-${receipt.receiptNo}.png`;
-    a.click();
+  const handleConfirmCancel = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canCancel || isCancelled) return;
+    onCancelReceipt(receipt.id, cancelReason.trim());
+    setCancelMode(false);
   };
-
-  const handleCopyImage = async () => {
-    if (!imgBlob || !("ClipboardItem" in window)) {
-      handleDownloadImage();
-      return;
-    }
-    try {
-      await navigator.clipboard.write([new ClipboardItem({ "image/png": imgBlob })]);
-      onToast(t.receipts.imageCopied);
-    } catch {
-      handleDownloadImage();
-    }
-  };
-
-  const handleShareNative = async () => {
-    if (!navigator.share) return;
-    try {
-      if (imgBlob) {
-        const file = new File([imgBlob], `receipt-${receipt.receiptNo}.png`, { type: "image/png" });
-        if (navigator.canShare && navigator.canShare({ files: [file] })) {
-          await navigator.share({ files: [file], text: waText, title: receipt.receiptNo });
-          return;
-        }
-      }
-      await navigator.share({ text: waText, title: receipt.receiptNo });
-    } catch {
-      // User dismissed share sheet
-    }
-  };
-
-  const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-5 no-print">
-      <div className="w-full max-w-3xl bg-white border border-[#dde2e8] rounded-2xl shadow-xl overflow-hidden max-h-[92vh] flex flex-col">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 backdrop-blur-[2px] p-4 no-print">
+      <div className="w-full max-w-lg bg-white/98 border border-slate-200/80 rounded-2xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
         {/* Header */}
-        <div className="px-5 py-4 bg-[#0f2942] text-white flex items-center justify-between gap-3 shrink-0">
-          <div>
-            <h3 className="text-base font-bold">{t.receipts.whatsappPreviewTitle}</h3>
-            <p className="text-xs text-white/80 font-mono tabular-nums mt-0.5">
-              {receipt.receiptNo} · {formatDateTime(receipt.createdAt, lang)}
-              {receipt.status === "cancelled" ? ` · ${t.receipts.statusCancelled}` : ""}
-            </p>
+        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                isCancelled
+                  ? "bg-rose-500/10 text-rose-700"
+                  : "bg-indigo-500/10 text-indigo-700"
+              }`}
+            >
+              {isCancelled ? (
+                <AlertOctagon className="w-5 h-5" />
+              ) : (
+                <Receipt className="w-5 h-5" />
+              )}
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-base font-bold text-slate-900 truncate">
+                  {receipt.receiptNumber || receipt.id}
+                </h3>
+                <span
+                  className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${
+                    isCancelled
+                      ? "bg-rose-500/10 text-rose-700 border border-rose-200/80"
+                      : "bg-emerald-500/10 text-emerald-700 border border-emerald-200/80"
+                  }`}
+                >
+                  {isCancelled ? (
+                    <Ban className="w-3 h-3" />
+                  ) : (
+                    <CheckCircle2 className="w-3 h-3" />
+                  )}
+                  {isCancelled
+                    ? t.receipts.statusCancelled
+                    : lang === "ar"
+                      ? "ساري"
+                      : lang === "fr"
+                        ? "Valide"
+                        : "Active"}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 truncate">
+                {buildingName} · {t.common.apartment} {receipt.apartmentNumber}
+                {residentName ? ` · ${residentName}` : ""}
+              </p>
+            </div>
           </div>
+
           <button
             type="button"
             onClick={onClose}
-            aria-label={t.common.close}
-            className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white"
+            aria-label={t.common.cancel}
+            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Body */}
-        <div className="p-5 overflow-y-auto grid grid-cols-1 md:grid-cols-12 gap-5">
-          {/* Receipt Preview */}
-          <div className="md:col-span-6 space-y-3">
-            <div className="text-xs font-semibold text-[#374151] flex items-center gap-1.5">
-              <ImageIcon className="w-3.5 h-3.5 text-[#0f2942]" />
-              <span>{t.receipts.officialReceiptTitle}</span>
+        <div className="p-6 space-y-4 overflow-y-auto">
+          {/* Cancelled Banner */}
+          {isCancelled && (
+            <div className="rounded-xl bg-rose-50/90 border border-rose-200/80 px-4 py-3 text-xs text-rose-800 space-y-1">
+              <div className="font-bold">
+                {lang === "ar"
+                  ? "هذا الوصل ملغى ولا يُعد إثبات دفع سارياً."
+                  : "This receipt has been cancelled and is no longer valid."}
+              </div>
+              {(cancelReason || receipt.cancelReason) && (
+                <div className="text-rose-700/90">
+                  {lang === "ar" ? "السبب: " : "Reason: "}
+                  {cancelReason || receipt.cancelReason}
+                </div>
+              )}
             </div>
+          )}
 
-            {imgUrl ? (
-              <img
-                src={imgUrl}
-                alt={receipt.receiptNo}
-                className="w-full rounded-xl border border-[#dde2e8] shadow-sm"
+          {/* Amount & Period Summary */}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="rounded-xl bg-slate-50 border border-slate-200/70 p-3.5">
+              <div className="text-[11px] font-medium text-slate-500">
+                {lang === "ar" ? "المبلغ الإجمالي" : "Total Amount"}
+              </div>
+              <div
+                className={`text-lg font-bold font-mono tabular-nums mt-0.5 ${
+                  isCancelled ? "line-through text-slate-400" : "text-slate-900"
+                }`}
+              >
+                {formatCurrency(receipt.totalAmount, lang)}
+              </div>
+            </div>
+            <div className="rounded-xl bg-slate-50 border border-slate-200/70 p-3.5">
+              <div className="text-[11px] font-medium text-slate-500">
+                {lang === "ar" ? "الفترة المغطاة" : "Covered Period"}
+              </div>
+              <div className="text-xs font-semibold font-mono tabular-nums text-slate-800 mt-1.5">
+                {periodText}
+              </div>
+            </div>
+          </div>
+
+          {/* Allocations Breakdown */}
+          {allocations.length > 0 && (
+            <div className="rounded-xl border border-slate-200/80 overflow-hidden">
+              <div className="bg-slate-50 px-3.5 py-2 text-[11px] font-semibold text-slate-500 border-b border-slate-200/70">
+                {lang === "ar" ? "تفصيل الأشهر" : "Monthly Breakdown"}
+              </div>
+              <div className="divide-y divide-slate-100 max-h-36 overflow-y-auto">
+                {allocations.map((item) => (
+                  <div
+                    key={item.month}
+                    className="px-3.5 py-2 flex items-center justify-between text-xs"
+                  >
+                    <span className="font-mono tabular-nums font-medium text-slate-800">
+                      {formatMonthLabel(item.month, lang)}
+                    </span>
+                    <span className="font-mono tabular-nums font-semibold text-slate-900">
+                      {formatCurrency(item.amount, lang)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* WhatsApp Phone + Preview */}
+          <div className="space-y-2.5">
+            <label className="block text-xs font-semibold text-slate-700">
+              {lang === "ar" ? "رقم واتساب الساكن (اختياري)" : "Resident WhatsApp Number"}
+            </label>
+            <input
+              type="tel"
+              dir="ltr"
+              value={phoneInput}
+              onChange={(e) => setPhoneInput(e.target.value)}
+              placeholder="0550123456"
+              className="w-full h-10 px-3.5 rounded-xl border border-slate-200 bg-white text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+            />
+            <pre className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 text-xs text-slate-700 whitespace-pre-wrap font-sans leading-relaxed">
+              {messageText}
+            </pre>
+          </div>
+
+          {/* Cancel Form */}
+          {cancelMode && canCancel && !isCancelled && (
+            <form
+              onSubmit={handleConfirmCancel}
+              className="rounded-xl bg-rose-50/60 border border-rose-200/80 p-4 space-y-3"
+            >
+              <div className="text-xs font-bold text-rose-800">
+                {lang === "ar" ? "تأكيد إلغاء الوصل" : "Confirm Receipt Cancellation"}
+              </div>
+              <input
+                type="text"
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                placeholder={
+                  lang === "ar" ? "سبب الإلغاء (مثال: خطأ في الشهر)" : "Cancellation reason"
+                }
+                required
+                className="w-full h-10 px-3 rounded-xl border border-rose-200 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-500/20"
               />
-            ) : (
-              <div className="rounded-xl bg-[#f8fafc] border border-[#dde2e8] p-4 space-y-3">
-                <div className="flex items-center justify-between border-b border-[#e5e9ef] pb-2">
-                  <span className="font-bold text-sm text-[#0f2942]">{bName}</span>
-                  <span className="font-mono text-xs text-[#5c6877]">{receipt.receiptNo}</span>
-                </div>
-                <div className="text-xs space-y-1.5 text-[#374151]">
-                  <div className="flex justify-between">
-                    <span>{t.common.apartment}</span>
-                    <span className="font-semibold">
-                      {t.residents.aptLabel} {receipt.apartmentNumber}
-                      {residentName ? ` · ${residentName}` : ""}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>{t.receipts.periodLabel}</span>
-                    <span className="font-mono">
-                      {formatMonthLabel(receipt.fromMonth, lang, true)} →{" "}
-                      {formatMonthLabel(receipt.toMonth, lang, true)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between pt-1.5 border-t border-[#e5e9ef] font-bold text-[#0f2942]">
-                    <span>{t.receipts.amountLabel}</span>
-                    <span className="font-mono tabular-nums">
-                      {formatCurrency(receipt.totalAmount, lang)}
-                    </span>
-                  </div>
-                </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCancelMode(false)}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700"
+                >
+                  {t.common.cancel}
+                </button>
+                <button
+                  type="submit"
+                  className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold"
+                >
+                  {t.receipts.statusCancelled}
+                </button>
               </div>
+            </form>
+          )}
+        </div>
+
+        {/* Footer Actions */}
+        <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/60 flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2">
+            {canCancel && !isCancelled && !cancelMode && (
+              <button
+                type="button"
+                onClick={() => setCancelMode(true)}
+                className="h-10 px-3 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+              >
+                <Ban className="w-3.5 h-3.5" />
+                <span>{t.receipts.statusCancelled}</span>
+              </button>
             )}
-
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={handleDownloadImage}
-                className="py-2 px-3 rounded-lg border border-[#d1d7df] bg-white hover:border-[#0f2942] text-xs font-semibold text-[#0f2942] inline-flex items-center justify-center gap-1.5"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>{t.receipts.downloadImage}</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleCopyImage}
-                className="py-2 px-3 rounded-lg border border-[#d1d7df] bg-white hover:border-[#0f2942] text-xs font-semibold text-[#0f2942] inline-flex items-center justify-center gap-1.5"
-              >
-                <Copy className="w-3.5 h-3.5" />
-                <span>{t.receipts.copyImage}</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={handleCopy}
+              className="h-10 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              <span>{lang === "ar" ? "نسخ" : "Copy"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onPrintReceipt(receipt)}
+              className="h-10 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>{lang === "ar" ? "طباعة" : "Print"}</span>
+            </button>
           </div>
 
-          {/* Text & Actions */}
-          <div className="md:col-span-6 flex flex-col justify-between space-y-4">
-            <div className="space-y-3">
-              {/* Summary line */}
-              <div className="bg-[#f8fafc] border border-[#eaedf2] rounded-lg p-3 text-xs space-y-1">
-                <div className="flex justify-between">
-                  <span className="text-[#5c6877]">{t.common.apartment}</span>
-                  <span className="font-semibold text-[#111827]">
-                    {bName} · {t.residents.aptLabel} {receipt.apartmentNumber}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-[#5c6877]">{t.receipts.periodLabel}</span>
-                  <span className="font-mono">
-                    {formatMonthLabel(receipt.fromMonth, lang, true)} →{" "}
-                    {formatMonthLabel(receipt.toMonth, lang, true)}
-                  </span>
-                </div>
-                {(breakdown.arrears.length > 0 || breakdown.advance.length > 0) && (
-                  <div className="flex flex-wrap gap-x-3 gap-y-0.5 pt-1 border-t border-[#e5e9ef] text-[11px]">
-                    {breakdown.arrears.length > 0 && (
-                      <span className="text-[#b91c1c]">
-                        {t.residents.catArrears}: {formatCurrency(breakdown.arrearsTotal, lang)}
-                      </span>
-                    )}
-                    {breakdown.current.length > 0 && (
-                      <span className="text-[#15803d]">
-                        {t.residents.catCurrent}: {formatCurrency(breakdown.currentTotal, lang)}
-                      </span>
-                    )}
-                    {breakdown.advance.length > 0 && (
-                      <span className="text-[#1d4ed8]">
-                        {t.residents.catAdvance}: {formatCurrency(breakdown.advanceTotal, lang)}
-                      </span>
-                    )}
-                  </div>
-                )}
-                <div className="flex justify-between pt-1 border-t border-[#e5e9ef] text-sm font-bold text-[#0f2942]">
-                  <span>{t.receipts.amountLabel}</span>
-                  <span className="font-mono tabular-nums">
-                    {formatCurrency(receipt.totalAmount, lang)}
-                  </span>
-                </div>
-              </div>
-
-              {/* ملخص الخزينة والمصاريف والباقي */}
-              {building && (
-                <div className="grid grid-cols-3 gap-2 rounded-lg bg-[#f8fafc] border border-[#dde2e8] p-2.5 text-center">
-                  <div>
-                    <div className="text-[10px] text-[#5c6877]">خزينة العمارة</div>
-                    <div className="text-xs font-bold font-mono tabular-nums text-[#0f2942] mt-0.5">
-                      {formatCurrency(treasury.treasuryTotal, lang)}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] text-[#5c6877]">المصاريف</div>
-                    <div className="text-xs font-bold font-mono tabular-nums text-[#b91c1c] mt-0.5">
-                      {formatCurrency(treasury.expensesTotal, lang)}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] text-[#5c6877]">الباقي</div>
-                    <div
-                      className={`text-xs font-bold font-mono tabular-nums mt-0.5 ${
-                        treasury.remainingBalance < 0 ? "text-[#b91c1c]" : "text-[#15803d]"
-                      }`}
-                    >
-                      {formatCurrency(treasury.remainingBalance, lang)}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {!targetPhone && (
-                <div className="text-[11px] font-medium text-[#b45309] bg-[#fffbeb] border border-[#f59e0b]/40 rounded-lg p-2.5">
-                  {t.receipts.noPhoneWarning}
-                </div>
-              )}
-
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-xs font-semibold text-[#374151]">WhatsApp</span>
-                  <button
-                    type="button"
-                    onClick={handleCopyText}
-                    className="text-xs font-semibold text-[#0f2942] hover:underline inline-flex items-center gap-1"
-                  >
-                    {copiedText ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                    <span>{t.receipts.copyText}</span>
-                  </button>
-                </div>
-                <textarea
-                  readOnly
-                  rows={8}
-                  value={waText}
-                  className="w-full rounded-lg border border-[#d1d7df] bg-[#f8fafc] p-2.5 text-xs leading-relaxed text-[#1f2937] focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <a
-                href={waUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full py-2.5 px-4 rounded-lg bg-[#15803d] hover:bg-[#166534] text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors"
-              >
-                <MessageCircle className="w-4 h-4" />
-                <span>{t.receipts.openResidentChat}</span>
-              </a>
-
-              {canShare && (
-                <button
-                  type="button"
-                  onClick={handleShareNative}
-                  className="w-full py-2.5 px-4 rounded-lg bg-[#0f2942] hover:bg-[#091b2c] text-white text-xs font-semibold inline-flex items-center justify-center gap-2"
-                >
-                  <Share2 className="w-4 h-4" />
-                  <span>{t.receipts.shareImage}</span>
-                </button>
-              )}
-
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => onPrintReceipt(receipt)}
-                  className="py-2 px-3 rounded-lg border border-[#0f2942] text-[#0f2942] hover:bg-[#edf2f7] text-xs font-semibold inline-flex items-center justify-center gap-1.5"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>{t.receipts.printPdf}</span>
-                </button>
-
-                {receipt.status === "active" && canCancel && (
-                  <button
-                    type="button"
-                    onClick={() => setShowCancelBox((v) => !v)}
-                    className="py-2 px-3 rounded-lg border border-[#fecaca] text-[#b91c1c] hover:bg-[#fef2f2] text-xs font-semibold inline-flex items-center justify-center gap-1.5"
-                  >
-                    <Ban className="w-3.5 h-3.5" />
-                    <span>{t.receipts.cancelReceipt}</span>
-                  </button>
-                )}
-              </div>
-
-              {showCancelBox && receipt.status === "active" && canCancel && (
-                <div className="rounded-lg border border-[#fecaca] bg-[#fef2f2] p-3 space-y-2">
-                  <div className="text-xs font-bold text-[#991b1b]">
-                    {t.receipts.cancelConfirmTitle}
-                  </div>
-                  <p className="text-[11px] text-[#991b1b]/85">{t.receipts.cancelledNotice}</p>
-                  <input
-                    type="text"
-                    value={cancelReason}
-                    onChange={(e) => setCancelReason(e.target.value)}
-                    placeholder={t.receipts.cancelReasonLabel}
-                    className="w-full h-9 px-2.5 rounded-md border border-[#fca5a5] bg-white text-xs focus:outline-none"
-                  />
-                  <div className="flex justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setShowCancelBox(false)}
-                      className="px-3 py-1.5 rounded text-xs text-[#374151] bg-white border border-[#d1d7df]"
-                    >
-                      {t.common.cancel}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onCancelReceipt(receipt.id, cancelReason);
-                        setShowCancelBox(false);
-                      }}
-                      className="px-3 py-1.5 rounded text-xs font-semibold text-white bg-[#dc2626] hover:bg-[#b91c1c]"
-                    >
-                      {t.receipts.confirmCancel}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
+          <a
+            href={whatsappUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`h-10 px-4 rounded-xl text-xs font-semibold inline-flex items-center gap-2 transition-colors shadow-xs ${
+              isCancelled
+                ? "bg-slate-200 text-slate-600 hover:bg-slate-300"
+                : "bg-indigo-600 hover:bg-indigo-700 text-white shadow-indigo-600/20"
+            }`}
+          >
+            <MessageCircle className="w-4 h-4" />
+            <span>{lang === "ar" ? "إرسال واتساب" : "WhatsApp"}</span>
+            <ExternalLink className="w-3.5 h-3.5 opacity-80" />
+          </a>
         </div>
       </div>
     </div>
