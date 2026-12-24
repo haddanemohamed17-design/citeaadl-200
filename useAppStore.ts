@@ -36,6 +36,8 @@ interface SyncMeta {
 
 const STORAGE_DB_KEY = "citeaadl_200_db_v1";
 const STORAGE_QUEUE_KEY = "citeaadl_200_sync_queue_v1";
+const MAX_BATCH_OPS = 450;
+const VALID_BUILDING_IDS: BuildingId[] = [1, 2, 3, 4, 5];
 
 function loadQueue(): SyncMeta {
   try {
@@ -53,11 +55,26 @@ function loadQueue(): SyncMeta {
 }
 
 function saveQueue(meta: SyncMeta) {
-  localStorage.setItem(STORAGE_QUEUE_KEY, JSON.stringify(meta));
+  try {
+    localStorage.setItem(STORAGE_QUEUE_KEY, JSON.stringify(meta));
+  } catch {
+    // تجاهل أخطاء امتلاء التخزين المحلي
+  }
 }
 
 function saveLocalDb(db: AppDatabase) {
-  localStorage.setItem(STORAGE_DB_KEY, JSON.stringify(db));
+  try {
+    localStorage.setItem(STORAGE_DB_KEY, JSON.stringify(db));
+  } catch {
+    // تجاهل أخطاء امتلاء التخزين المحلي
+  }
+}
+
+function cloneDb(db: AppDatabase): AppDatabase {
+  if (typeof structuredClone === "function") {
+    return structuredClone(db);
+  }
+  return JSON.parse(JSON.stringify(db)) as AppDatabase;
 }
 
 /**
@@ -70,9 +87,7 @@ function mergeRemoteWithPendingQueue(
 ): AppDatabase {
   if (pendingQueue.length === 0) return remoteDb;
 
-  const next: AppDatabase = structuredClone
-    ? structuredClone(remoteDb)
-    : (JSON.parse(JSON.stringify(remoteDb)) as AppDatabase);
+  const next = cloneDb(remoteDb);
 
   for (const op of pendingQueue) {
     if (op.type === "save_settings") {
@@ -159,79 +174,99 @@ export function useFirestoreLiveSync(params: {
     [currentRole]
   );
 
-  // 4) تفريغ قائمة الانتظار نحو Firestore
+  // 4) تفريغ قائمة الانتظار نحو Firestore (على دفعات آمنة)
   const flushQueue = useCallback(async () => {
     if (!dbFirestore || !isAuthenticated) return;
     if (typeof navigator !== "undefined" && !navigator.onLine) return;
     if (isFlushingRef.current) return;
 
-    const currentQueue = metaRef.current.queue;
-    if (currentQueue.length === 0) return;
+    let remaining = [...metaRef.current.queue];
+    if (remaining.length === 0) return;
 
     isFlushingRef.current = true;
     setIsSyncing(true);
 
     try {
       const rootRef = doc(dbFirestore, "projects", projectId);
-      const batch = writeBatch(dbFirestore);
+      let latestSyncedAt = metaRef.current.lastCloudSyncAt;
 
-      // تجميع آخر تحديث لكل عمارة + الإعدادات لتقليل الكتابات
-      let latestSettings: Partial<GlobalSettings> | null = null;
-      const latestBuildings = new Map<BuildingId, unknown>();
+      while (remaining.length > 0) {
+        const chunk = remaining.slice(0, MAX_BATCH_OPS);
+        const batch = writeBatch(dbFirestore);
 
-      for (const op of currentQueue) {
-        if (op.type === "save_settings") {
-          latestSettings = { ...(latestSettings ?? {}), ...op.payload };
-        } else if (op.type === "upsert_building_snapshot") {
-          latestBuildings.set(op.buildingId, op.buildingSnapshot);
+        let latestSettings: Partial<GlobalSettings> | null = null;
+        const latestBuildings = new Map<BuildingId, unknown>();
+
+        for (const op of chunk) {
+          if (op.type === "save_settings") {
+            latestSettings = { ...(latestSettings ?? {}), ...op.payload };
+          } else if (op.type === "upsert_building_snapshot") {
+            latestBuildings.set(op.buildingId, op.buildingSnapshot);
+          }
         }
+
+        if (latestSettings) {
+          batch.set(
+            rootRef,
+            { settings: latestSettings, updatedAt: serverTimestamp() },
+            { merge: true }
+          );
+        }
+
+        for (const [buildingId, snapshot] of latestBuildings.entries()) {
+          const bRef = doc(
+            dbFirestore,
+            "projects",
+            projectId,
+            "buildings",
+            String(buildingId)
+          );
+          batch.set(
+            bRef,
+            { data: snapshot, updatedAt: serverTimestamp() },
+            { merge: true }
+          );
+        }
+
+        for (const op of chunk) {
+          const auditRef = doc(
+            collection(dbFirestore, "projects", projectId, "audit_queue")
+          );
+          batch.set(auditRef, {
+            opId: op.opId,
+            type: op.type,
+            actorRole: op.actorRole,
+            createdAt: op.createdAt,
+            syncedAt: serverTimestamp(),
+          });
+        }
+
+        await batch.commit();
+
+        remaining = remaining.slice(chunk.length);
+        latestSyncedAt = new Date().toISOString();
+
+        const partialMeta: SyncMeta = {
+          queue: remaining,
+          lastCloudSyncAt: latestSyncedAt,
+          lastError: null,
+        };
+        metaRef.current = partialMeta;
+        saveQueue(partialMeta);
+        setSyncMeta(partialMeta);
       }
 
-      if (latestSettings) {
-        batch.set(
-          rootRef,
-          { settings: latestSettings, updatedAt: serverTimestamp() },
-          { merge: true }
-        );
+      if (latestSyncedAt) {
+        setLocalDb((prev) => ({ ...prev, lastCloudSyncAt: latestSyncedAt }));
       }
-
-      for (const [buildingId, snapshot] of latestBuildings.entries()) {
-        const bRef = doc(dbFirestore, "projects", projectId, "buildings", String(buildingId));
-        batch.set(
-          bRef,
-          { data: snapshot, updatedAt: serverTimestamp() },
-          { merge: true }
-        );
-      }
-
-      // تسجيل سجل تدقيق مختصر للعمليات المنفّذة
-      for (const op of currentQueue) {
-        const auditRef = doc(collection(dbFirestore, "projects", projectId, "audit_queue"));
-        batch.set(auditRef, {
-          opId: op.opId,
-          type: op.type,
-          actorRole: op.actorRole,
-          createdAt: op.createdAt,
-          syncedAt: serverTimestamp(),
-        });
-      }
-
-      await batch.commit();
-
-      const syncedAtIso = new Date().toISOString();
-      const cleared: SyncMeta = {
-        queue: [],
-        lastCloudSyncAt: syncedAtIso,
-        lastError: null,
-      };
-      metaRef.current = cleared;
-      saveQueue(cleared);
-      setSyncMeta(cleared);
-
-      setLocalDb((prev) => ({ ...prev, lastCloudSyncAt: syncedAtIso }));
     } catch (err) {
-      const message = err instanceof Error ? err.message : "فشلت المزامنة السحابية";
-      const failed: SyncMeta = { ...metaRef.current, lastError: message };
+      const message =
+        err instanceof Error ? err.message : "فشلت المزامنة السحابية";
+      const failed: SyncMeta = {
+        queue: remaining,
+        lastCloudSyncAt: metaRef.current.lastCloudSyncAt,
+        lastError: message,
+      };
       metaRef.current = failed;
       saveQueue(failed);
       setSyncMeta(failed);
@@ -247,44 +282,51 @@ export function useFirestoreLiveSync(params: {
     if (!dbFirestore || !isAuthenticated) return;
 
     const rootRef = doc(dbFirestore, "projects", projectId);
-    const buildingsCol = collection(dbFirestore, "projects", projectId, "buildings");
-
-    let remoteSettings: Partial<GlobalSettings> | null = null;
-    const remoteBuildings: Partial<Record<BuildingId, unknown>> = {};
-
-    const applyMerged = () => {
-      setLocalDb((prev) => {
-        const base: AppDatabase = {
-          ...prev,
-          settings: remoteSettings ? { ...prev.settings, ...remoteSettings } : prev.settings,
-          buildings: {
-            ...prev.buildings,
-            ...(remoteBuildings as AppDatabase["buildings"]),
-          },
-        };
-        return mergeRemoteWithPendingQueue(base, metaRef.current.queue);
-      });
-    };
+    const buildingsCol = collection(
+      dbFirestore,
+      "projects",
+      projectId,
+      "buildings"
+    );
 
     const unsubRoot = onSnapshot(rootRef, (snap) => {
       if (!snap.exists()) return;
       const data = snap.data() as { settings?: Partial<GlobalSettings> };
-      if (data.settings) {
-        remoteSettings = data.settings;
-        applyMerged();
-      }
+      if (!data.settings) return;
+
+      setLocalDb((prev) => {
+        const base: AppDatabase = {
+          ...prev,
+          settings: { ...prev.settings, ...data.settings },
+        };
+        return mergeRemoteWithPendingQueue(base, metaRef.current.queue);
+      });
     });
 
     const unsubBuildings = onSnapshot(buildingsCol, (snap) => {
+      const updates: Partial<Record<BuildingId, unknown>> = {};
       snap.docChanges().forEach((change) => {
-        const bId = Number(change.doc.id) as BuildingId;
         if (change.type === "removed") return;
+        const bId = Number(change.doc.id) as BuildingId;
+        if (!VALID_BUILDING_IDS.includes(bId)) return;
         const docData = change.doc.data() as { data?: unknown };
         if (docData?.data) {
-          remoteBuildings[bId] = docData.data;
+          updates[bId] = docData.data;
         }
       });
-      applyMerged();
+
+      if (Object.keys(updates).length === 0) return;
+
+      setLocalDb((prev) => {
+        const base: AppDatabase = {
+          ...prev,
+          buildings: {
+            ...prev.buildings,
+            ...(updates as AppDatabase["buildings"]),
+          },
+        };
+        return mergeRemoteWithPendingQueue(base, metaRef.current.queue);
+      });
     });
 
     return () => {
@@ -306,7 +348,11 @@ export function useFirestoreLiveSync(params: {
   const ensureProjectDoc = useCallback(async () => {
     if (!dbFirestore) return;
     const rootRef = doc(dbFirestore, "projects", projectId);
-    await setDoc(rootRef, { projectId, initializedAt: serverTimestamp() }, { merge: true });
+    await setDoc(
+      rootRef,
+      { projectId, initializedAt: serverTimestamp() },
+      { merge: true }
+    );
   }, [dbFirestore, projectId]);
 
   return {
