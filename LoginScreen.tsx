@@ -86,6 +86,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   }, [selectedAccountId]);
 
   useEffect(() => {
+    setRemember(rememberedEnabled);
+  }, [rememberedEnabled]);
+
+  useEffect(() => {
     const currentMeta = ACCOUNT_META[activeAccountId];
     const acc = roleAccounts[activeAccountId];
     setError("");
