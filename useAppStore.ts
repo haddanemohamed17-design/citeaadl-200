@@ -438,7 +438,6 @@ export function useAppStore() {
   const authAccount: AuthAccount | null = roleAccounts[selectedAccountId] || null;
   const permissions = getRolePermissions(authAccount, db.selectedBuildingId);
 
-  // Save db to localStorage
   useEffect(() => {
     try {
       localStorage.setItem(DB_STORAGE_KEY, JSON.stringify(db));
@@ -447,7 +446,6 @@ export function useAppStore() {
     }
   }, [db]);
 
-  // Save role accounts & keep legacy mirror for tech_coordinator
   useEffect(() => {
     try {
       localStorage.setItem(ROLES_STORAGE_KEY, JSON.stringify(roleAccounts));
@@ -459,13 +457,11 @@ export function useAppStore() {
     }
   }, [roleAccounts]);
 
-  // Sync HTML lang & dir attributes
   useEffect(() => {
     document.documentElement.lang = db.lang;
     document.documentElement.dir = db.lang === "ar" ? "rtl" : "ltr";
   }, [db.lang]);
 
-  // Listen to cloud sync events
   useEffect(() => {
     const onQueue = (e: Event) => {
       const detail = (e as CustomEvent<{ count: number }>).detail;
@@ -566,7 +562,6 @@ export function useAppStore() {
     []
   );
 
-  // Backward-compatible wrapper for single-setup callers
   const setupAccount = useCallback(
     async (username: string, password: string, displayName: string, remember: boolean) =>
       setupRoleAccount(selectedAccountId, username, password, displayName, remember),
@@ -698,7 +693,6 @@ export function useAppStore() {
     [remembered, roleAccounts, selectedAccountId]
   );
 
-  // Domain mutations
   const setLang = useCallback((lang: Lang) => {
     setDb((prev) => ({ ...prev, lang }));
   }, []);
@@ -922,4 +916,172 @@ export function useAppStore() {
             p.receipt(buildingId, r.recordedMonth, r.id),
             r as unknown as Record<string, unknown>
           );
-          pushToCloud(p.payment
+          pushToCloud(p.payment(buildingId, r.recordedMonth, r.id), {
+            receiptId: r.id,
+            status: "cancelled",
+            cancelledAt: r.cancelledAt,
+          });
+        }
+        return {
+          ...prev,
+          buildings: {
+            ...prev.buildings,
+            [buildingId]: { ...b, receipts },
+          },
+        };
+      });
+    },
+    [authAccount, pushToCloud]
+  );
+
+  const addExpense = useCallback(
+    (params: {
+      buildingId: BuildingId;
+      month: string;
+      date: string;
+      category: ExpenseRecord["category"];
+      description: string;
+      amount: number;
+      beneficiary: string;
+    }) => {
+      const allowed =
+        authAccount?.role === "building_head" &&
+        authAccount.assignedBuildingId === params.buildingId;
+      if (!allowed) return null;
+
+      const expense: ExpenseRecord = {
+        id: `exp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        buildingId: params.buildingId,
+        month: params.month,
+        date: params.date,
+        category: params.category,
+        description: params.description.trim(),
+        amount: Math.max(0, Math.round(params.amount)),
+        beneficiary: params.beneficiary.trim(),
+        status: "active",
+        createdAt: new Date().toISOString(),
+        createdBy: authAccount?.username || selectedAccountId,
+      };
+
+      setDb((prev) => {
+        const b = prev.buildings[params.buildingId];
+        return {
+          ...prev,
+          buildings: {
+            ...prev.buildings,
+            [params.buildingId]: {
+              ...b,
+              expenses: [expense, ...b.expenses],
+            },
+          },
+        };
+      });
+
+      if (window.CloudSync) {
+        const p = window.CloudSync.getPaths();
+        pushToCloud(
+          p.expense(params.buildingId, params.month, expense.id),
+          expense as unknown as Record<string, unknown>
+        );
+      }
+      return expense;
+    },
+    [authAccount, selectedAccountId, pushToCloud]
+  );
+
+  const cancelExpense = useCallback(
+    (buildingId: BuildingId, expenseId: string) => {
+      const allowed =
+        authAccount?.role === "building_head" && authAccount.assignedBuildingId === buildingId;
+      if (!allowed) return;
+
+      setDb((prev) => {
+        const b = prev.buildings[buildingId];
+        let updatedExp: ExpenseRecord | null = null;
+        const expenses = b.expenses.map((e) => {
+          if (e.id !== expenseId) return e;
+          updatedExp = { ...e, status: "cancelled" };
+          return updatedExp;
+        });
+        if (updatedExp && window.CloudSync) {
+          const e: ExpenseRecord = updatedExp;
+          const p = window.CloudSync.getPaths();
+          pushToCloud(p.expense(buildingId, e.month, e.id), e as unknown as Record<string, unknown>);
+        }
+        return {
+          ...prev,
+          buildings: {
+            ...prev.buildings,
+            [buildingId]: { ...b, expenses },
+          },
+        };
+      });
+    },
+    [authAccount, pushToCloud]
+  );
+
+  const exportBackupJson = useCallback(() => {
+    const stamped: AppDatabase = { ...db, lastBackupAt: new Date().toISOString() };
+    setDb(stamped);
+    return JSON.stringify(stamped, null, 2);
+  }, [db]);
+
+  const importBackupJson = useCallback(
+    (jsonText: string) => {
+      if (!permissions.canRunMaintenance) return { ok: false };
+      try {
+        const parsed = JSON.parse(jsonText);
+        if (!parsed || typeof parsed !== "object" || !parsed.buildings) {
+          return { ok: false };
+        }
+        const normalized = normalizeLoadedDb(parsed as Partial<AppDatabase>);
+        setDb(normalized);
+        return { ok: true };
+      } catch {
+        return { ok: false };
+      }
+    },
+    [permissions.canRunMaintenance]
+  );
+
+  const triggerCloudSync = useCallback(async () => {
+    if (!window.CloudSync) return { ok: false, queued: true, synced: 0, remaining: queueCount };
+    const snapRes = await window.CloudSync.syncSnapshot(db);
+    const flushRes = await window.CloudSync.flushQueue();
+    setQueueCount(flushRes.remaining);
+    if (snapRes.ok) {
+      setDb((prev) => ({ ...prev, lastCloudSyncAt: new Date().toISOString() }));
+    }
+    return { ok: Boolean(snapRes.ok), queued: Boolean(snapRes.queued), ...flushRes };
+  }, [db, queueCount]);
+
+  return {
+    db,
+    roleAccounts,
+    selectedAccountId,
+    authAccount,
+    permissions,
+    remembered,
+    isAuthenticated,
+    queueCount,
+    selectAccount,
+    setupRoleAccount,
+    setupAccount,
+    signIn,
+    changePassword,
+    signOut,
+    getRememberedPlainForPrefill,
+    setLang,
+    selectBuilding,
+    updateSettings,
+    updateBuildingMonthConfig,
+    updateApartment,
+    recordPayment,
+    cancelReceipt,
+    addExpense,
+    cancelExpense,
+    exportBackupJson,
+    importBackupJson,
+    triggerCloudSync,
+  };
+}
