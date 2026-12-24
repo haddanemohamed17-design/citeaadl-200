@@ -4,6 +4,8 @@ import { Dictionary } from "./i18n";
 import { AccountId, AuthAccount, Lang, RoleAccountsMap } from "./types";
 import { ACCOUNT_IDS, ACCOUNT_META } from "./useAppStore";
 import { PWAInstallButton } from "./PWAInstallButton";
+import { ForgotPasswordModal } from "./ForgotPasswordModal";
+import { sendManagerPasswordReset } from "./authReset";
 
 interface LoginScreenProps {
   t: Dictionary;
@@ -34,6 +36,7 @@ interface LoginScreenProps {
     remember: boolean,
     accountId: AccountId
   ) => Promise<{ ok: boolean; error?: string }>;
+  onSendResetEmail?: (email: string) => Promise<void>;
 }
 
 function getAccountLabel(accountId: AccountId, lang: Lang): string {
@@ -71,6 +74,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   onSetupRoleAccount,
   onSignIn,
   onFirebaseSignIn,
+  onSendResetEmail,
 }) => {
   const [activeAccountId, setActiveAccountId] = useState<AccountId>(selectedAccountId);
   const [forceSetupMode, setForceSetupMode] = useState(false);
@@ -87,6 +91,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [showPwd, setShowPwd] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [showResetModal, setShowResetModal] = useState(false);
 
   useEffect(() => {
     setActiveAccountId(selectedAccountId);
@@ -155,6 +160,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       setBusy(false);
     }
   };
+
+  const resetEmailSeed = username.includes("@") ? username.trim() : "";
 
   return (
     <div className="min-h-screen bg-[#f6f7f9] text-slate-900 flex flex-col">
@@ -358,6 +365,22 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     </div>
                   </div>
 
+                  {!isSetup && (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => setShowResetModal(true)}
+                        className="text-xs font-medium text-indigo-600 hover:text-indigo-700 hover:underline transition-colors"
+                      >
+                        {lang === "ar"
+                          ? "نسيت كلمة المرور؟"
+                          : lang === "fr"
+                            ? "Mot de passe oublié ?"
+                            : "Forgot password?"}
+                      </button>
+                    </div>
+                  )}
+
                   {isSetup && (
                     <div>
                       <label className="block text-xs font-medium text-slate-700 mb-1.5">
@@ -407,6 +430,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </div>
         </div>
       </main>
+
+      <ForgotPasswordModal
+        isOpen={showResetModal}
+        initialEmail={resetEmailSeed}
+        onClose={() => setShowResetModal(false)}
+        onSendResetEmail={onSendResetEmail ?? sendManagerPasswordReset}
+      />
     </div>
   );
 };
