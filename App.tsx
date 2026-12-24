@@ -96,6 +96,10 @@ export default function App() {
   }, [db.buildings, activeMonth, db.settings]);
 
   const selectedAlerts = alertCounts[db.selectedBuildingId] || 0;
+  const totalAlertsAcrossBuildings = useMemo(
+    () => BUILDING_IDS.reduce((acc, id) => acc + (alertCounts[id] || 0), 0),
+    [alertCounts]
+  );
 
   useEffect(() => {
     if (!activeReceiptModal) return;
@@ -162,20 +166,21 @@ export default function App() {
     [db.settings.autoOpenReceiptModal]
   );
 
-  const handleNavigate = (tab: NavTab) => {
+  const handleNavigate = useCallback((tab: NavTab) => {
     setActiveTab(tab);
     setMobileMenuOpen(false);
     window.scrollTo({ top: 0, behavior: "smooth" });
-  };
+  }, []);
 
+  const signOutAction = store.signOut;
   const handleSignOut = useCallback(() => {
     setMobileMenuOpen(false);
     setShowChangePassword(false);
     setActiveReceiptModal(null);
     setPreselectedApt(null);
     setActiveTab("dashboard");
-    store.signOut();
-  }, [store]);
+    signOutAction();
+  }, [signOutAction]);
 
   if (!isAuthenticated) {
     return (
@@ -205,10 +210,15 @@ export default function App() {
         ? ACCOUNT_META[selectedAccountId].labelEn
         : ACCOUNT_META[selectedAccountId].labelAr);
 
+  const navBadgeAlerts =
+    activeTab === "dashboard" && permissions.canViewAllBuildings
+      ? totalAlertsAcrossBuildings
+      : selectedAlerts;
+
   const navItems: { id: NavTab; label: string; icon: typeof LayoutDashboard; badge?: number }[] = [
     { id: "dashboard", label: t.nav.dashboard, icon: LayoutDashboard },
     { id: "residents", label: t.nav.residents, icon: Users },
-    { id: "arrears", label: t.nav.arrears, icon: AlertTriangle, badge: selectedAlerts || undefined },
+    { id: "arrears", label: t.nav.arrears, icon: AlertTriangle, badge: navBadgeAlerts || undefined },
     { id: "receipts", label: t.nav.receipts, icon: Receipt },
     { id: "expenses", label: t.nav.expenses, icon: Wallet },
     { id: "statements", label: t.nav.statements, icon: FileBarChart2 },
