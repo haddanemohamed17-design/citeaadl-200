@@ -709,3 +709,217 @@ export function useAppStore() {
         return;
       }
       setDb((prev) => ({ ...prev, selectedBuildingId: buildingId }));
+    },
+    [authAccount]
+  );
+
+  const updateSettings = useCallback(
+    (patch: Partial<GlobalSettings>) => {
+      if (!permissions.canEditSettings) return;
+      setDb((prev) => {
+        const nextSettings = { ...prev.settings, ...patch };
+        if (window.CloudSync) {
+          const p = window.CloudSync.getPaths();
+          pushToCloud(p.buildingMeta(prev.selectedBuildingId), {
+            settings: nextSettings,
+          });
+        }
+        return { ...prev, settings: nextSettings };
+      });
+    },
+    [permissions.canEditSettings, pushToCloud]
+  );
+
+  const updateBuildingMonthConfig = useCallback(
+    (
+      buildingId: BuildingId,
+      month: string,
+      monthlyFee: number,
+      openingBalanceOverride?: number | null,
+      baseOpeningBalance?: number
+    ) => {
+      const allowed =
+        authAccount?.role === "building_head" && authAccount.assignedBuildingId === buildingId;
+      if (!allowed) return;
+
+      setDb((prev) => {
+        const b = prev.buildings[buildingId];
+        const nextMonthCfg = {
+          month,
+          monthlyFee,
+          openingBalanceOverride:
+            openingBalanceOverride === undefined
+              ? b.monthConfigs[month]?.openingBalanceOverride
+              : openingBalanceOverride,
+        };
+        const updatedBuilding: BuildingData = {
+          ...b,
+          baseOpeningBalance:
+            baseOpeningBalance !== undefined && Number.isFinite(baseOpeningBalance)
+              ? baseOpeningBalance
+              : b.baseOpeningBalance,
+          monthConfigs: {
+            ...b.monthConfigs,
+            [month]: nextMonthCfg,
+          },
+        };
+        if (window.CloudSync) {
+          const p = window.CloudSync.getPaths();
+          pushToCloud(p.monthConfig(buildingId, month), nextMonthCfg);
+          if (baseOpeningBalance !== undefined) {
+            pushToCloud(p.buildingMeta(buildingId), {
+              id: buildingId,
+              baseOpeningBalance: updatedBuilding.baseOpeningBalance,
+            });
+          }
+        }
+        return {
+          ...prev,
+          buildings: {
+            ...prev.buildings,
+            [buildingId]: updatedBuilding,
+          },
+        };
+      });
+    },
+    [authAccount, pushToCloud]
+  );
+
+  const updateApartment = useCallback(
+    (buildingId: BuildingId, aptNumber: number, patch: Partial<Apartment>) => {
+      const allowed =
+        authAccount?.role === "building_head" && authAccount.assignedBuildingId === buildingId;
+      if (!allowed) return;
+
+      setDb((prev) => {
+        const b = prev.buildings[buildingId];
+        const apartments = b.apartments.map((a) => (a.number === aptNumber ? { ...a, ...patch } : a));
+        if (window.CloudSync) {
+          const p = window.CloudSync.getPaths();
+          pushToCloud(p.residents(buildingId), { buildingId, apartments });
+        }
+        return {
+          ...prev,
+          buildings: {
+            ...prev.buildings,
+            [buildingId]: { ...b, apartments },
+          },
+        };
+      });
+    },
+    [authAccount, pushToCloud]
+  );
+
+  const recordPayment = useCallback(
+    (params: {
+      buildingId: BuildingId;
+      apartmentNumber: number;
+      fromMonth: string;
+      toMonth: string;
+      paymentMethod: "cash" | "baridimob" | "transfer";
+      note: string;
+    }): ReceiptRecord | null => {
+      const allowed =
+        authAccount?.role === "building_head" &&
+        authAccount.assignedBuildingId === params.buildingId;
+      if (!allowed) return null;
+
+      const building = db.buildings[params.buildingId];
+      const apt = building.apartments.find((a) => a.number === params.apartmentNumber);
+      if (!apt) return null;
+
+      const refMonth = db.settings.activeMonth;
+      const allocation = buildPaymentAllocation(
+        building,
+        params.apartmentNumber,
+        params.fromMonth,
+        params.toMonth,
+        refMonth,
+        db.settings
+      );
+      if (allocation.items.length === 0) return null;
+
+      const receiptNo = generateReceiptNumber(building, refMonth);
+      const receipt: ReceiptRecord = {
+        id: `rcp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        receiptNo,
+        buildingId: params.buildingId,
+        apartmentNumber: params.apartmentNumber,
+        residentName: apt.residentName,
+        phone: apt.phone,
+        recordedMonth: refMonth,
+        fromMonth: allocation.items[0].month,
+        toMonth: allocation.items[allocation.items.length - 1].month,
+        monthlyRate: db.settings.defaultMonthlyFee,
+        totalAmount: allocation.totalAmount,
+        items: allocation.items,
+        paymentMethod: params.paymentMethod,
+        note: params.note.trim(),
+        createdAt: new Date().toISOString(),
+        status: "active",
+        createdBy: authAccount?.username || selectedAccountId,
+      };
+
+      setDb((prev) => {
+        const cur = prev.buildings[params.buildingId];
+        return {
+          ...prev,
+          buildings: {
+            ...prev.buildings,
+            [params.buildingId]: {
+              ...cur,
+              receipts: [receipt, ...cur.receipts],
+            },
+          },
+        };
+      });
+
+      if (window.CloudSync) {
+        const p = window.CloudSync.getPaths();
+        pushToCloud(
+          p.receipt(params.buildingId, refMonth, receipt.id),
+          receipt as unknown as Record<string, unknown>
+        );
+        pushToCloud(p.payment(params.buildingId, refMonth, receipt.id), {
+          receiptId: receipt.id,
+          receiptNo: receipt.receiptNo,
+          apartmentNumber: receipt.apartmentNumber,
+          totalAmount: receipt.totalAmount,
+          items: receipt.items,
+          status: receipt.status,
+          createdAt: receipt.createdAt,
+        });
+      }
+
+      return receipt;
+    },
+    [db, authAccount, selectedAccountId, pushToCloud]
+  );
+
+  const cancelReceipt = useCallback(
+    (buildingId: BuildingId, receiptId: string, reason: string) => {
+      const allowed =
+        authAccount?.role === "building_head" && authAccount.assignedBuildingId === buildingId;
+      if (!allowed) return;
+
+      setDb((prev) => {
+        const b = prev.buildings[buildingId];
+        let updatedReceipt: ReceiptRecord | null = null;
+        const receipts = b.receipts.map((r) => {
+          if (r.id !== receiptId) return r;
+          updatedReceipt = {
+            ...r,
+            status: "cancelled",
+            cancelledAt: new Date().toISOString(),
+            cancelReason: reason.trim(),
+          };
+          return updatedReceipt;
+        });
+        if (updatedReceipt && window.CloudSync) {
+          const r: ReceiptRecord = updatedReceipt;
+          const p = window.CloudSync.getPaths();
+          pushToCloud(
+            p.receipt(buildingId, r.recordedMonth, r.id),
+            r as unknown as Record<string, unknown>
+          );
+          pushToCloud(p.payment
