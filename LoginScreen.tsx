@@ -28,6 +28,12 @@ interface LoginScreenProps {
     remember: boolean,
     accountId?: AccountId
   ) => Promise<{ ok: boolean; error?: string }>;
+  onFirebaseSignIn?: (
+    email: string,
+    password: string,
+    remember: boolean,
+    accountId: AccountId
+  ) => Promise<{ ok: boolean; error?: string }>;
 }
 
 function getAccountLabel(accountId: AccountId, lang: Lang): string {
@@ -64,6 +70,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   onSelectAccount,
   onSetupRoleAccount,
   onSignIn,
+  onFirebaseSignIn,
 }) => {
   const [activeAccountId, setActiveAccountId] = useState<AccountId>(selectedAccountId);
   const [forceSetupMode, setForceSetupMode] = useState(false);
@@ -127,7 +134,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       if (isSetup) {
         if (password !== confirmPwd) {
           setError(t.passwordMismatchMsg);
-          setBusy(false);
           return;
         }
         await onSetupRoleAccount(
@@ -138,9 +144,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           remember
         );
       } else {
-        const res = await onSignIn(cleanUser, password, remember, activeAccountId);
+        const res = onFirebaseSignIn
+          ? await onFirebaseSignIn(cleanUser, password, remember, activeAccountId)
+          : await onSignIn(cleanUser, password, remember, activeAccountId);
         if (!res.ok) {
-          setError(t.invalidCredentialsMsg);
+          setError(res.error || t.invalidCredentialsMsg);
         }
       }
     } finally {
@@ -150,7 +158,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
   return (
     <div className="min-h-screen bg-[#f6f7f9] text-slate-900 flex flex-col">
-      {/* Top Bar */}
       <header className="w-full max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <div className="w-9 h-9 rounded-xl bg-white border border-slate-200/80 flex items-center justify-center shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
@@ -172,7 +179,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 onClick={() => onChangeLang(code)}
                 className={`px-2.5 py-1 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
                   lang === code
-                    ? "bg-slate-900 text-white"
+                    ? "bg-indigo-600 text-white"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
@@ -183,13 +190,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         </div>
       </header>
 
-      {/* Centered Modern Auth Card */}
       <main className="flex-1 flex items-center justify-center px-4 py-8">
         <div className="w-full max-w-3xl bg-white border border-slate-200/80 rounded-2xl shadow-[0_8px_30px_rgba(15,23,42,0.05)] overflow-hidden">
           <div className="px-6 sm:px-8 pt-7 pb-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div className="space-y-1">
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-full">
-                <Building2 className="w-3.5 h-3.5 text-slate-700" />
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-indigo-700 bg-indigo-500/10 px-2.5 py-1 rounded-full">
+                <Building2 className="w-3.5 h-3.5" />
                 <span>5 × 40 · 200</span>
               </div>
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
@@ -200,7 +206,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </div>
 
           <div className="p-6 sm:p-8 grid grid-cols-1 md:grid-cols-12 gap-7">
-            {/* Role Selector */}
             <div className="md:col-span-5 space-y-2.5">
               <div className="text-xs font-semibold text-slate-500 px-1">
                 {lang === "ar" ? "الحسابات والأدوار" : "Roles & Accounts"}
@@ -216,7 +221,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       onClick={() => handleChooseAccount(id)}
                       className={`w-full text-start px-3.5 py-2.5 rounded-xl border transition-all flex items-center justify-between gap-2 ${
                         selected
-                          ? "border-slate-900 bg-slate-900 text-white shadow-sm"
+                          ? "border-indigo-600 bg-indigo-600 text-white shadow-sm"
                           : "border-slate-200/70 bg-slate-50/60 text-slate-800 hover:bg-slate-100/80"
                       }`}
                     >
@@ -226,7 +231,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                         </div>
                         <div
                           className={`text-[10px] truncate ${
-                            selected ? "text-slate-300" : "text-slate-500"
+                            selected ? "text-indigo-100" : "text-slate-500"
                           }`}
                         >
                           {getAccountBadge(id, lang)}
@@ -256,7 +261,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </div>
             </div>
 
-            {/* Credentials Form */}
             <div className="md:col-span-7 flex flex-col justify-between">
               <div className="space-y-4">
                 <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
@@ -305,7 +309,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                         onChange={(e) => setUsername(e.target.value)}
                         autoComplete="username"
                         required
-                        className="w-full h-10 ps-9 pe-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 transition-all"
+                        className="w-full h-10 ps-9 pe-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
                       />
                     </div>
                   </div>
@@ -320,7 +324,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                         value={displayName}
                         onChange={(e) => setDisplayName(e.target.value)}
                         placeholder={getAccountLabel(activeAccountId, lang)}
-                        className="w-full h-10 px-3.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 transition-all"
+                        className="w-full h-10 px-3.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
                       />
                     </div>
                   )}
@@ -337,7 +341,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                         onChange={(e) => setPassword(e.target.value)}
                         autoComplete={isSetup ? "new-password" : "current-password"}
                         required
-                        className="w-full h-10 ps-9 pe-10 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 transition-all"
+                        className="w-full h-10 ps-9 pe-10 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
                       />
                       <button
                         type="button"
@@ -361,7 +365,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                         onChange={(e) => setConfirmPwd(e.target.value)}
                         autoComplete="new-password"
                         required
-                        className="w-full h-10 px-3.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 transition-all"
+                        className="w-full h-10 px-3.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
                       />
                     </div>
                   )}
@@ -371,7 +375,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       type="checkbox"
                       checked={remember}
                       onChange={(e) => setRemember(e.target.checked)}
-                      className="mt-0.5 w-4 h-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
+                      className="mt-0.5 w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                     />
                     <span className="text-xs leading-snug">
                       <span className="font-medium text-slate-800 block">{t.rememberOnDevice}</span>
@@ -388,7 +392,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   <button
                     type="submit"
                     disabled={busy}
-                    className="w-full h-11 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-sm font-semibold transition-colors flex items-center justify-center gap-2 shadow-sm"
+                    className="w-full h-11 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-semibold transition-colors flex items-center justify-center gap-2 shadow-xs shadow-indigo-600/20"
                   >
                     <ShieldCheck className="w-4 h-4" />
                     <span>{isSetup ? t.createAccountBtn : t.signInBtn}</span>
