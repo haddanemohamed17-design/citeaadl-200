@@ -81,7 +81,6 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "baridimob" | "transfer">("cash");
   const [note, setNote] = useState("");
 
-  // Sync external preselected apartment (e.g. from Arrears view "Pay Now")
   React.useEffect(() => {
     if (preselectedAptForPayment) {
       const target = apartments.find((a) => a.number === preselectedAptForPayment);
@@ -206,19 +205,21 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-[#123a63]">{t.residents.title}</h1>
-          <p className="text-xs text-[#5c6877] mt-1">
-            {getBuildingDisplayName(building.id, lang)} · {formatMonthLabel(settings.activeMonth, lang)}
-          </p>
+          <div className="inline-flex items-center gap-2 text-[11px] font-semibold text-slate-600 bg-white border border-slate-200/80 px-2.5 py-1 rounded-full mb-2">
+            <span>{getBuildingDisplayName(building.id, lang)}</span>
+            <span className="text-slate-300">·</span>
+            <span className="font-mono tabular-nums">{formatMonthLabel(settings.activeMonth, lang)}</span>
+          </div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">{t.residents.title}</h1>
         </div>
 
         <button
           type="button"
           onClick={() => onToggleShowAllMonths(!settings.showAllMonths)}
-          className={`h-10 px-3.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-2 transition-colors self-start sm:self-auto whitespace-nowrap ${
+          className={`h-10 px-4 rounded-xl border text-xs font-semibold inline-flex items-center gap-2 transition-all self-start sm:self-auto whitespace-nowrap ${
             settings.showAllMonths
-              ? "bg-[#123a63] text-white border-[#123a63]"
-              : "bg-white text-[#123a63] border-[#d1d7df] hover:border-[#123a63]"
+              ? "bg-slate-900 text-white border-slate-900 shadow-sm"
+              : "bg-white text-slate-700 border-slate-200/80 hover:bg-slate-50"
           }`}
         >
           <CalendarDays className="w-4 h-4" />
@@ -227,47 +228,53 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
       </div>
 
       {/* Search & Filter Toolbar */}
-      <div className="bg-white border border-[#dde2e8] rounded-xl p-3.5 flex flex-col md:flex-row gap-3">
+      <div className="bg-white border border-slate-200/80 rounded-2xl p-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col md:flex-row items-stretch md:items-center gap-3">
         <div className="relative flex-1">
-          <Search className="w-4 h-4 text-[#6b7280] absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
+          <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t.residents.searchPlaceholder}
-            className="w-full h-10 ps-9 pe-3 rounded-lg border border-[#d1d7df] bg-[#f8fafc] text-sm focus:outline-none focus:border-[#123a63] focus:bg-white"
+            className="w-full h-10 ps-10 pe-3 rounded-xl border border-slate-200/80 bg-slate-50/70 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 focus:bg-white transition-all"
           />
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-[#f2f3f5] rounded-lg overflow-x-auto">
-          {(
-            [
-              ["all", t.residents.filterAll],
-              ["paid", t.residents.filterPaid],
-              ["unpaid", t.residents.filterUnpaid],
-              ["arrears", t.residents.filterArrears],
-            ] as [ResidentFilter, string][]
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setFilter(key)}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap transition-colors ${
-                filter === key
-                  ? "bg-white text-[#123a63] shadow-sm"
-                  : "text-[#4b5563] hover:text-[#111827]"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+        <div className="flex items-center justify-between md:justify-end gap-2">
+          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl overflow-x-auto">
+            {(
+              [
+                ["all", t.residents.filterAll],
+                ["paid", t.residents.filterPaid],
+                ["unpaid", t.residents.filterUnpaid],
+                ["arrears", t.residents.filterArrears],
+              ] as [ResidentFilter, string][]
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setFilter(key)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
+                  filter === key
+                    ? "bg-white text-slate-900 shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <span className="hidden sm:inline-flex items-center text-[11px] font-mono tabular-nums font-semibold text-slate-500 bg-slate-100 px-2.5 py-1.5 rounded-xl shrink-0">
+            {filteredApartments.length}/{apartments.length}
+          </span>
         </div>
       </div>
 
       {/* 40 Apartments Table */}
-      <div className="bg-white border border-[#dde2e8] rounded-xl overflow-hidden">
+      <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
         {filteredApartments.length === 0 ? (
-          <div className="p-10 text-center text-sm text-[#5c6877]">
+          <div className="p-12 text-center text-sm text-slate-500">
             {t.residents.emptyFilter}
           </div>
         ) : (
@@ -278,15 +285,15 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
               }`}
             >
               <thead>
-                <tr className="bg-[#f8fafc] border-b border-[#eaedf2] text-xs font-semibold text-[#4b5563]">
-                  <th className="py-3 px-3 text-start sticky start-0 bg-[#f8fafc] z-10">
+                <tr className="bg-slate-50/80 border-b border-slate-200/70 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <th className="py-3 px-4 text-start sticky start-0 bg-slate-50 z-10">
                     {t.common.apartment}
                   </th>
-                  <th className="py-3 px-3 text-start">{t.residents.residentName}</th>
+                  <th className="py-3 px-4 text-start">{t.residents.residentName}</th>
                   {!settings.showAllMonths && (
                     <>
-                      <th className="py-3 px-3 text-start">{t.residents.phone}</th>
-                      <th className="py-3 px-3 text-start">{t.common.status}</th>
+                      <th className="py-3 px-4 text-start">{t.residents.phone}</th>
+                      <th className="py-3 px-4 text-start">{t.common.status}</th>
                     </>
                   )}
                   {settings.showAllMonths &&
@@ -294,16 +301,16 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                       <th
                         key={ym}
                         className={`py-2.5 px-1.5 text-center font-mono text-[11px] ${
-                          ym === settings.activeMonth ? "bg-[#e8eff7] text-[#123a63]" : ""
+                          ym === settings.activeMonth ? "bg-slate-200/60 text-slate-900" : ""
                         }`}
                       >
                         {ym.slice(5)}
                       </th>
                     ))}
-                  <th className="py-3 px-3 text-end">{t.common.actions}</th>
+                  <th className="py-3 px-4 text-end">{t.common.actions}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#eef1f5]">
+              <tbody className="divide-y divide-slate-100">
                 {filteredApartments.map((apt) => {
                   const paidSet = paidIndex.get(apt.number) || new Set<string>();
                   const isPaidActive = paidSet.has(settings.activeMonth);
@@ -311,34 +318,36 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                   const isArrears = streak >= settings.elevatorAlertThreshold;
 
                   return (
-                    <tr key={apt.number} className="hover:bg-[#f8fafc] transition-colors">
-                      <td className="py-2.5 px-3 font-mono tabular-nums font-bold text-[#123a63] whitespace-nowrap sticky start-0 bg-white">
+                    <tr key={apt.number} className="hover:bg-slate-50/80 transition-colors">
+                      <td className="py-2.5 px-4 font-mono tabular-nums font-bold text-slate-900 whitespace-nowrap sticky start-0 bg-white">
                         {t.residents.aptLabel} {apt.number}
                       </td>
-                      <td className="py-2.5 px-3 text-[#111827]">
-                        {apt.residentName || <span className="text-[#9ca3af] text-xs">—</span>}
+                      <td className="py-2.5 px-4 text-slate-800 font-medium">
+                        {apt.residentName || <span className="text-slate-400 text-xs">—</span>}
                       </td>
 
                       {!settings.showAllMonths && (
                         <>
                           <td
-                            className="py-2.5 px-3 font-mono tabular-nums text-xs text-[#4b5563]"
+                            className="py-2.5 px-4 font-mono tabular-nums text-xs text-slate-500"
                             dir="ltr"
                           >
                             {apt.phone || "—"}
                           </td>
-                          <td className="py-2.5 px-3 text-xs font-semibold whitespace-nowrap">
+                          <td className="py-2.5 px-4 text-xs font-semibold whitespace-nowrap">
                             {isPaidActive ? (
-                              <span className="text-[#15803d] inline-flex items-center gap-1">
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/70">
                                 <Check className="w-3.5 h-3.5" />
                                 {t.residents.statusPaid}
                               </span>
                             ) : isArrears ? (
-                              <span className="text-[#b91c1c]">
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200/70">
                                 {t.residents.statusArrears} ({streak})
                               </span>
                             ) : (
-                              <span className="text-[#6b7280]">{t.residents.statusUnpaid}</span>
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                                {t.residents.statusUnpaid}
+                              </span>
                             )}
                           </td>
                         </>
@@ -351,14 +360,14 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                             <td
                               key={ym}
                               className={`py-2 px-1 text-center ${
-                                ym === settings.activeMonth ? "bg-[#f0f5fb]" : ""
+                                ym === settings.activeMonth ? "bg-slate-50" : ""
                               }`}
                             >
                               <span
-                                className={`inline-block w-6 h-6 leading-6 rounded text-[11px] font-bold ${
+                                className={`inline-block w-6 h-6 leading-6 rounded-md text-[11px] font-bold ${
                                   ok
-                                    ? "bg-[#dcfce7] text-[#15803d]"
-                                    : "bg-[#f2f3f5] text-[#9ca3af]"
+                                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200/60"
+                                    : "bg-slate-100 text-slate-400"
                                 }`}
                                 title={formatMonthLabel(ym, lang)}
                               >
@@ -368,14 +377,14 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                           );
                         })}
 
-                      <td className="py-2.5 px-3 text-end whitespace-nowrap">
+                      <td className="py-2.5 px-4 text-end whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
                           {canEditResidents && (
                             <button
                               type="button"
                               onClick={() => openEdit(apt)}
                               title={t.residents.editResident}
-                              className="p-2 rounded-lg border border-[#d1d7df] text-[#4b5563] hover:text-[#123a63] hover:border-[#123a63] bg-white transition-colors"
+                              className="p-2 rounded-xl border border-slate-200/80 text-slate-600 hover:text-slate-900 hover:bg-slate-50 bg-white transition-colors"
                             >
                               <Edit3 className="w-3.5 h-3.5" />
                             </button>
@@ -384,7 +393,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                             <button
                               type="button"
                               onClick={() => openPayment(apt)}
-                              className="px-3 py-1.5 rounded-lg bg-[#123a63] hover:bg-[#0c2845] text-white text-xs font-semibold inline-flex items-center gap-1 transition-colors"
+                              className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors shadow-sm"
                             >
                               <CreditCard className="w-3.5 h-3.5" />
                               <span>{t.residents.recordPayment}</span>
@@ -403,34 +412,34 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
 
       {/* Edit Resident Modal */}
       {editingApt && canEditResidents && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 no-print">
-          <div className="w-full max-w-md bg-white border border-[#dde2e8] rounded-xl shadow-xl overflow-hidden">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-[#eaedf2]">
-              <h3 className="text-base font-bold text-[#123a63]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[2px] p-4 no-print">
+          <div className="w-full max-w-md bg-white border border-slate-200/80 rounded-2xl shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
+              <h3 className="text-base font-bold text-slate-900">
                 {t.residents.editResident} · {t.residents.aptLabel} {editingApt.number}
               </h3>
               <button
                 type="button"
                 onClick={() => setEditingApt(null)}
-                className="p-1.5 rounded-lg text-[#6b7280] hover:bg-[#f2f3f5]"
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleSaveResident} className="p-5 space-y-4">
+            <form onSubmit={handleSaveResident} className="p-6 space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-[#374151] mb-1.5">
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                   {t.residents.residentName}
                 </label>
                 <input
                   type="text"
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
-                  className="w-full h-10 px-3 rounded-lg border border-[#d1d7df] text-sm focus:outline-none focus:border-[#123a63]"
+                  className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-[#374151] mb-1.5">
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                   {t.residents.phone}
                 </label>
                 <input
@@ -439,31 +448,31 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                   placeholder="0550123456"
                   value={editPhone}
                   onChange={(e) => setEditPhone(e.target.value)}
-                  className="w-full h-10 px-3 rounded-lg border border-[#d1d7df] text-sm font-mono focus:outline-none focus:border-[#123a63]"
+                  className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-[#374151] mb-1.5">
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                   {t.residents.noteLabel}
                 </label>
                 <textarea
                   rows={2}
                   value={editNotes}
                   onChange={(e) => setEditNotes(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-[#d1d7df] text-sm focus:outline-none focus:border-[#123a63]"
+                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setEditingApt(null)}
-                  className="px-4 py-2 rounded-lg border border-[#d1d7df] text-xs font-semibold text-[#374151]"
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
                   {t.common.cancel}
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-[#123a63] hover:bg-[#0c2845] text-white text-xs font-semibold"
+                  className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
                 >
                   {t.residents.saveResident}
                 </button>
@@ -473,16 +482,16 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
         </div>
       )}
 
-      {/* Period Payment Modal with arrears / current / advance breakdown */}
+      {/* Period Payment Modal */}
       {payingApt && canRecordPayments && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 no-print">
-          <div className="w-full max-w-lg bg-white border border-[#dde2e8] rounded-xl shadow-xl overflow-hidden max-h-[90vh] flex flex-col">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-[#eaedf2] shrink-0">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[2px] p-4 no-print">
+          <div className="w-full max-w-lg bg-white border border-slate-200/80 rounded-2xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 shrink-0">
               <div>
-                <h3 className="text-base font-bold text-[#123a63]">
+                <h3 className="text-base font-bold text-slate-900">
                   {t.residents.recordPayment} · {t.residents.aptLabel} {payingApt.number}
                 </h3>
-                <p className="text-xs text-[#5c6877]">
+                <p className="text-xs text-slate-500">
                   {getBuildingDisplayName(building.id, lang)}
                   {payingApt.residentName ? ` · ${payingApt.residentName}` : ""}
                 </p>
@@ -490,16 +499,16 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setPayingApt(null)}
-                className="p-1.5 rounded-lg text-[#6b7280] hover:bg-[#f2f3f5]"
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleConfirmPayment} className="p-5 space-y-4 overflow-y-auto">
+            <form onSubmit={handleConfirmPayment} className="p-6 space-y-4 overflow-y-auto">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#374151] mb-1.5">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                     {t.residents.fromMonth}
                   </label>
                   <input
@@ -511,11 +520,11 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                       if (val > toMonth) setToMonth(val);
                     }}
                     required
-                    className="w-full h-10 px-3 rounded-lg border border-[#d1d7df] font-mono tabular-nums text-sm focus:outline-none focus:border-[#123a63]"
+                    className="w-full h-10 px-3 rounded-xl border border-slate-200 font-mono tabular-nums text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#374151] mb-1.5">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                     {t.residents.toMonth}
                   </label>
                   <input
@@ -524,14 +533,14 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                     min={fromMonth}
                     onChange={(e) => setToMonth(e.target.value)}
                     required
-                    className="w-full h-10 px-3 rounded-lg border border-[#d1d7df] font-mono tabular-nums text-sm focus:outline-none focus:border-[#123a63]"
+                    className="w-full h-10 px-3 rounded-xl border border-slate-200 font-mono tabular-nums text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#374151] mb-1.5">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                     {t.residents.paymentMethod}
                   </label>
                   <select
@@ -539,7 +548,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                     onChange={(e) =>
                       setPaymentMethod(e.target.value as "cash" | "baridimob" | "transfer")
                     }
-                    className="w-full h-10 px-3 rounded-lg border border-[#d1d7df] text-sm bg-white focus:outline-none focus:border-[#123a63]"
+                    className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
                   >
                     <option value="cash">{t.residents.methodCash}</option>
                     <option value="baridimob">{t.residents.methodBaridimob}</option>
@@ -547,44 +556,43 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#374151] mb-1.5">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                     {t.residents.noteLabel}
                   </label>
                   <input
                     type="text"
                     value={note}
                     onChange={(e) => setNote(e.target.value)}
-                    className="w-full h-10 px-3 rounded-lg border border-[#d1d7df] text-sm focus:outline-none focus:border-[#123a63]"
+                    className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
                   />
                 </div>
               </div>
 
-              {/* Allocation breakdown preview */}
               {allocationPreview && (
-                <div className="bg-[#f8fafc] border border-[#dde2e8] rounded-lg p-3.5 space-y-2.5">
-                  <div className="text-xs text-[#5c6877]">{t.residents.alreadyPaidHint}</div>
+                <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-4 space-y-2.5">
+                  <div className="text-xs text-slate-500">{t.residents.alreadyPaidHint}</div>
                   {allocationPreview.items.length === 0 ? (
-                    <div className="text-xs font-semibold text-[#b45309]">
+                    <div className="text-xs font-semibold text-amber-700">
                       {t.residents.noMonthsSelected}
                     </div>
                   ) : (
                     <>
-                      <div className="max-h-40 overflow-y-auto divide-y divide-[#e5e9ef]">
+                      <div className="max-h-40 overflow-y-auto divide-y divide-slate-200/70">
                         {allocationPreview.items.map((item) => (
                           <div
                             key={item.month}
                             className="py-1.5 flex items-center justify-between text-xs"
                           >
-                            <span className="font-mono tabular-nums font-medium text-[#111827]">
+                            <span className="font-mono tabular-nums font-medium text-slate-900">
                               {formatMonthLabel(item.month, lang)}
                             </span>
                             <span
                               className={`font-semibold ${
                                 item.category === "arrears"
-                                  ? "text-[#b91c1c]"
+                                  ? "text-rose-700"
                                   : item.category === "advance"
-                                    ? "text-[#1d4ed8]"
-                                    : "text-[#15803d]"
+                                    ? "text-blue-700"
+                                    : "text-emerald-700"
                               }`}
                             >
                               {item.category === "arrears"
@@ -593,19 +601,19 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                                   ? t.residents.catAdvance
                                   : t.residents.catCurrent}
                             </span>
-                            <span className="font-mono tabular-nums font-semibold text-[#111827]">
+                            <span className="font-mono tabular-nums font-semibold text-slate-900">
                               {formatCurrency(item.amount, lang)}
                             </span>
                           </div>
                         ))}
                       </div>
 
-                      <div className="pt-2 border-t border-[#d1d7df] flex items-center justify-between">
-                        <span className="text-xs font-semibold text-[#374151]">
+                      <div className="pt-2.5 border-t border-slate-200 flex items-center justify-between">
+                        <span className="text-xs font-semibold text-slate-600">
                           {t.residents.totalDue} ({allocationPreview.items.length}{" "}
                           {t.residents.monthsCount})
                         </span>
-                        <span className="text-lg font-bold font-mono tabular-nums text-[#123a63]">
+                        <span className="text-lg font-bold font-mono tabular-nums text-slate-900">
                           {formatCurrency(allocationPreview.totalAmount, lang)}
                         </span>
                       </div>
@@ -618,14 +626,14 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setPayingApt(null)}
-                  className="px-4 py-2 rounded-lg border border-[#d1d7df] text-xs font-semibold text-[#374151]"
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
                   {t.common.cancel}
                 </button>
                 <button
                   type="submit"
                   disabled={!allocationPreview || allocationPreview.items.length === 0}
-                  className="px-4 py-2 rounded-lg bg-[#123a63] hover:bg-[#0c2845] disabled:opacity-50 text-white text-xs font-semibold"
+                  className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold"
                 >
                   {t.residents.submitPayment}
                 </button>
