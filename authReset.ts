@@ -13,64 +13,11 @@ const FALLBACK_FIREBASE_CONFIG: FirebaseOptions = {
   measurementId: "G-KCYMJJD58H",
 };
 
-type GlobalAuthShape = {
-  CloudSync?: {
-    isConfigured?: () => boolean;
-    getConfig?: () => Partial<FirebaseOptions> | undefined;
-  };
-  CFG?: Partial<FirebaseOptions>;
-};
-
-function isValidFirebaseApiKey(value: unknown): value is string {
-  return typeof value === "string" && value.startsWith("AIzaSy");
-}
-
-function resolveFirebaseConfig(): FirebaseOptions {
-  const g = globalThis as unknown as GlobalAuthShape;
-
-  const cloudCfg = g.CloudSync?.isConfigured?.()
-    ? g.CloudSync.getConfig?.()
-    : undefined;
-  const winCfg = g.CFG;
-
-  const apiKey = isValidFirebaseApiKey(cloudCfg?.apiKey)
-    ? cloudCfg.apiKey
-    : isValidFirebaseApiKey(winCfg?.apiKey)
-      ? winCfg.apiKey
-      : FALLBACK_FIREBASE_CONFIG.apiKey;
-
-  return {
-    apiKey,
-    authDomain:
-      cloudCfg?.authDomain ||
-      winCfg?.authDomain ||
-      FALLBACK_FIREBASE_CONFIG.authDomain,
-    projectId:
-      cloudCfg?.projectId ||
-      winCfg?.projectId ||
-      FALLBACK_FIREBASE_CONFIG.projectId,
-    storageBucket:
-      cloudCfg?.storageBucket ||
-      winCfg?.storageBucket ||
-      FALLBACK_FIREBASE_CONFIG.storageBucket,
-    messagingSenderId:
-      cloudCfg?.messagingSenderId ||
-      winCfg?.messagingSenderId ||
-      FALLBACK_FIREBASE_CONFIG.messagingSenderId,
-    appId:
-      cloudCfg?.appId || winCfg?.appId || FALLBACK_FIREBASE_CONFIG.appId,
-    measurementId:
-      cloudCfg?.measurementId ||
-      winCfg?.measurementId ||
-      FALLBACK_FIREBASE_CONFIG.measurementId,
-  };
-}
-
 function getFirebaseAuth() {
   const hasResetApp = getApps().some((app) => app.name === RESET_APP_NAME);
   const app = hasResetApp
     ? getApp(RESET_APP_NAME)
-    : initializeApp(resolveFirebaseConfig(), RESET_APP_NAME);
+    : initializeApp(FALLBACK_FIREBASE_CONFIG, RESET_APP_NAME);
   return getAuth(app);
 }
 
