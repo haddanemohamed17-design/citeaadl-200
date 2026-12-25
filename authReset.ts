@@ -1,5 +1,7 @@
-import { FirebaseOptions, getApps, initializeApp } from "firebase/app";
+import { FirebaseOptions, getApp, getApps, initializeApp } from "firebase/app";
 import { getAuth, sendPasswordResetEmail } from "firebase/auth";
+
+const RESET_APP_NAME = "citeaadl-reset-auth";
 
 const FALLBACK_FIREBASE_CONFIG: FirebaseOptions = {
   apiKey: "AIzaSyB9uxi9w3s9OHS2KQI0lS87T_ONMnc4P_E",
@@ -65,8 +67,10 @@ function resolveFirebaseConfig(): FirebaseOptions {
 }
 
 function getFirebaseAuth() {
-  const existingApp = getApps()[0];
-  const app = existingApp ?? initializeApp(resolveFirebaseConfig());
+  const hasResetApp = getApps().some((app) => app.name === RESET_APP_NAME);
+  const app = hasResetApp
+    ? getApp(RESET_APP_NAME)
+    : initializeApp(resolveFirebaseConfig(), RESET_APP_NAME);
   return getAuth(app);
 }
 
