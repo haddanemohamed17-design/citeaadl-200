@@ -11,58 +11,97 @@ const FALLBACK_FIREBASE_CONFIG: FirebaseOptions = {
   measurementId: "G-KCYMJJD58H",
 };
 
+type GlobalAuthShape = {
+  CloudSync?: {
+    isConfigured?: () => boolean;
+    getConfig?: () => Partial<FirebaseOptions> | undefined;
+  };
+  CFG?: Partial<FirebaseOptions>;
+};
+
 function isValidFirebaseApiKey(value: unknown): value is string {
   return typeof value === "string" && value.startsWith("AIzaSy");
 }
 
-export function resolveFirebaseConfig(): FirebaseOptions {
-  const win = typeof window !== "undefined" ? (window as any) : undefined;
+function resolveFirebaseConfig(): FirebaseOptions {
+  const g = globalThis as unknown as GlobalAuthShape;
 
-  const cloudCfg =
-    win && win.CloudSync && typeof win.CloudSync.getConfig === "function"
-      ? win.CloudSync.getConfig()
-      : undefined;
+  const cloudCfg = g.CloudSync?.isConfigured?.()
+    ? g.CloudSync.getConfig?.()
+    : undefined;
+  const winCfg = g.CFG;
 
-  const winCfg =
-    win && win.__FIREBASE_CONFIG__ && typeof win.__FIREBASE_CONFIG__ === "object"
-      ? win.__FIREBASE_CONFIG__
-      : undefined;
-
-  const merged: FirebaseOptions = {
-    ...FALLBACK_FIREBASE_CONFIG,
-    ...(winCfg || {}),
-    ...(cloudCfg || {}),
-  };
+  const apiKey = isValidFirebaseApiKey(cloudCfg?.apiKey)
+    ? cloudCfg.apiKey
+    : isValidFirebaseApiKey(winCfg?.apiKey)
+      ? winCfg.apiKey
+      : FALLBACK_FIREBASE_CONFIG.apiKey;
 
   return {
-    ...merged,
-    apiKey: isValidFirebaseApiKey(merged.apiKey)
-      ? merged.apiKey
-      : FALLBACK_FIREBASE_CONFIG.apiKey,
+    apiKey,
     authDomain:
-      typeof merged.authDomain === "string" && merged.authDomain.trim()
-        ? merged.authDomain
-        : FALLBACK_FIREBASE_CONFIG.authDomain,
+      cloudCfg?.authDomain ||
+      winCfg?.authDomain ||
+      FALLBACK_FIREBASE_CONFIG.authDomain,
     projectId:
-      typeof merged.projectId === "string" && merged.projectId.trim()
-        ? merged.projectId
-        : FALLBACK_FIREBASE_CONFIG.projectId,
+      cloudCfg?.projectId ||
+      winCfg?.projectId ||
+      FALLBACK_FIREBASE_CONFIG.projectId,
+    storageBucket:
+      cloudCfg?.storageBucket ||
+      winCfg?.storageBucket ||
+      FALLBACK_FIREBASE_CONFIG.storageBucket,
+    messagingSenderId:
+      cloudCfg?.messagingSenderId ||
+      winCfg?.messagingSenderId ||
+      FALLBACK_FIREBASE_CONFIG.messagingSenderId,
+    appId:
+      cloudCfg?.appId || winCfg?.appId || FALLBACK_FIREBASE_CONFIG.appId,
+    measurementId:
+      cloudCfg?.measurementId ||
+      winCfg?.measurementId ||
+      FALLBACK_FIREBASE_CONFIG.measurementId,
   };
 }
 
-export function getResetAuth() {
-  const config = resolveFirebaseConfig();
-  const appName = "auth-reset-app";
-  const existing = getApps().find((a) => a.name === appName);
-  const app = existing ?? initializeApp(config, appName);
+function getFirebaseAuth() {
+  const existingApp = getApps()[0];
+  const app = existingApp ?? initializeApp(resolveFirebaseConfig());
   return getAuth(app);
 }
 
-export async function sendPasswordReset(email: string, lang = "en") {
-  const auth = getResetAuth();
-  auth.languageCode = lang;
-  await sendPasswordResetEmail(auth, email.trim(), {
-    url: `${window.location.origin}/`,
-    handleCodeInApp: false,
-  });
+function mapResetError(err: unknown): string {
+  const code =
+    typeof err === "object" && err !== null && "code" in err
+      ? String((err as { code?: unknown }).code)
+      : "";
+
+  switch (code) {
+    case "auth/invalid-api-key":
+      return "مفتاح Firebase API غير صالح في إعدادات النشر.";
+    case "auth/invalid-email":
+      return "صيغة البريد الإلكتروني غير صحيحة.";
+    case "auth/too-many-requests":
+      return "تم تجاوز عدد المحاولات المسموح به. حاول لاحقاً.";
+    case "auth/network-request-failed":
+      return "تعذر الاتصال بالشبكة. تحقق من الإنترنت.";
+    default:
+      return err instanceof Error
+        ? err.message
+        : "تعذر إرسال رابط إعادة تعيين كلمة المرور.";
+  }
+}
+
+export async function sendManagerPasswordReset(email: string): Promise<void> {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail) {
+    throw new Error("يرجى إدخال البريد الإلكتروني أولاً.");
+  }
+
+  try {
+    const auth = getFirebaseAuth();
+    await sendPasswordResetEmail(auth, cleanEmail);
+  } catch (err) {
+    throw new Error(mapResetError(err));
+  }
 }
