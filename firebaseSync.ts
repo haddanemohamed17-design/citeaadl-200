@@ -11,7 +11,7 @@ import {
   setDoc,
   Unsubscribe,
 } from "firebase/firestore";
-import { AccountId, BuildingId, BuildingRecord } from "./types";
+import { AccountId, BuildingData, BuildingId } from "./types";
 
 const SYNC_APP_NAME = "citeaadl-sync-app";
 
@@ -87,12 +87,12 @@ export async function signInWithFirebaseRole(
     }
 
     if (!profile) {
-      if (fallbackAccountId === "tech") {
+      if (fallbackAccountId === "tech_coordinator") {
         profile = { role: "tech_coordinator" };
       } else if (fallbackAccountId === "president") {
         profile = { role: "president" };
       } else {
-        const num = Number(fallbackAccountId.replace("bldg_", "")) as BuildingId;
+        const num = Number(fallbackAccountId.replace("building_", "")) as BuildingId;
         profile = { role: "building_head", assignedBuildingId: num };
       }
     }
@@ -108,7 +108,11 @@ export async function signInWithFirebaseRole(
       typeof err === "object" && err !== null && "code" in err
         ? String((err as { code?: unknown }).code)
         : "";
-    if (code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found") {
+    if (
+      code === "auth/invalid-credential" ||
+      code === "auth/wrong-password" ||
+      code === "auth/user-not-found"
+    ) {
       return { ok: false, error: "بيانات الدخول غير صحيحة." };
     }
     if (code === "auth/too-many-requests") {
@@ -141,7 +145,7 @@ export async function requestInternalPasswordReset(email: string): Promise<void>
 
 export async function pushBuildingToFirestore(
   buildingId: BuildingId,
-  building: BuildingRecord,
+  building: BuildingData,
   updatedByUid?: string
 ): Promise<void> {
   const db = getSyncDb();
@@ -158,14 +162,14 @@ export async function pushBuildingToFirestore(
 
 export function subscribeAllBuildingsRealtime(
   buildingIds: readonly BuildingId[],
-  onRemoteBuilding: (buildingId: BuildingId, remoteData: Partial<BuildingRecord>) => void
+  onRemoteBuilding: (buildingId: BuildingId, remoteData: Partial<BuildingData>) => void
 ): Unsubscribe {
   const db = getSyncDb();
   const unsubs = buildingIds.map((id) =>
     onSnapshot(doc(db, "buildings", String(id)), (snap) => {
       if (!snap.exists()) return;
       if (snap.metadata.hasPendingWrites) return;
-      const raw = snap.data() as Partial<BuildingRecord> & { remoteUpdatedAt?: unknown };
+      const raw = snap.data() as Partial<BuildingData> & { remoteUpdatedAt?: unknown };
       const { remoteUpdatedAt: _ignored, ...clean } = raw;
       onRemoteBuilding(id, clean);
     })
