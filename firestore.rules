@@ -1,1 +1,42 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
 
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isTechCoordinator() {
+      return isSignedIn() && userDoc().role == 'tech_coordinator';
+    }
+
+    function isBuildingHeadFor(buildingId) {
+      return isSignedIn()
+        && userDoc().role == 'building_head'
+        && string(userDoc().assignedBuildingId) == buildingId;
+    }
+
+    match /users/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isTechCoordinator());
+      allow write: if isTechCoordinator();
+    }
+
+    match /buildings/{buildingId} {
+      allow read: if isSignedIn();
+      allow write: if isTechCoordinator() || isBuildingHeadFor(buildingId);
+
+      match /{subcollection}/{docId} {
+        allow read: if isSignedIn();
+        allow write: if isTechCoordinator() || isBuildingHeadFor(buildingId);
+      }
+    }
+
+    match /passwordResetRequests/{reqId} {
+      allow create: if true;
+      allow read, update, delete: if isTechCoordinator();
+    }
+  }
+}
