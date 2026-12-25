@@ -29,16 +29,37 @@ import { StatementsView } from "./StatementsView";
 import { useOnlineStatus } from "./usePWAInstall";
 import { TRANSLATIONS } from "./i18n";
 import { ACCOUNT_META, getBuildingDisplayName, useAppStore } from "./useAppStore";
-import { BuildingId, Lang, NavTab, ReceiptRecord } from "./types";
+import { AccountId, BuildingId, BuildingRecord, Lang, NavTab, ReceiptRecord } from "./types";
 import {
   BUILDING_IDS,
   computeBuildingArrears,
   computeBuildingMonthSummary,
   computeTotalsSummary,
 } from "./finance";
+import {
+  requestInternalPasswordReset,
+  signInWithFirebaseRole,
+  subscribeAllBuildingsRealtime,
+} from "./firebaseSync";
+
+type StoreWithSyncHelpers = ReturnType<typeof useAppStore> & {
+  setFirebaseSession?: (payload: {
+    uid: string;
+    email: string;
+    accountId: AccountId;
+    role: "building_head" | "president" | "tech_coordinator";
+    assignedBuildingId?: BuildingId;
+    displayName?: string;
+    remember: boolean;
+  }) => void;
+  applyRemoteBuildingSnapshot?: (
+    buildingId: BuildingId,
+    remoteData: Partial<BuildingRecord>
+  ) => void;
+};
 
 export default function App() {
-  const store = useAppStore();
+  const store = useAppStore() as StoreWithSyncHelpers;
   const isOnline = useOnlineStatus();
   const {
     db,
@@ -110,6 +131,52 @@ export default function App() {
       setActiveReceiptModal(latest);
     }
   }, [db.buildings, activeReceiptModal]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !isOnline) return;
+    if (!store.applyRemoteBuildingSnapshot) return;
+
+    const applyRemote = store.applyRemoteBuildingSnapshot;
+    const unsubscribe = subscribeAllBuildingsRealtime(BUILDING_IDS, (buildingId, remoteData) => {
+      applyRemote(buildingId, remoteData);
+    });
+
+    return () => unsubscribe();
+  }, [isAuthenticated, isOnline, store.applyRemoteBuildingSnapshot]);
+
+  const handleFirebaseSignIn = useCallback(
+    async (
+      email: string,
+      password: string,
+      remember: boolean,
+      accountId: AccountId
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const authRes = await signInWithFirebaseRole(email, password, accountId);
+      if (!authRes.ok || !authRes.uid || !authRes.profile) {
+        return { ok: false, error: authRes.error || t.invalidCredentialsMsg };
+      }
+
+      if (store.setFirebaseSession) {
+        store.setFirebaseSession({
+          uid: authRes.uid,
+          email: authRes.email || email.trim().toLowerCase(),
+          accountId,
+          role: authRes.profile.role,
+          assignedBuildingId: authRes.profile.assignedBuildingId,
+          displayName: authRes.profile.displayName,
+          remember,
+        });
+        return { ok: true };
+      }
+
+      return store.signIn(authRes.email || email, password, remember, accountId);
+    },
+    [store, t.invalidCredentialsMsg]
+  );
+
+  const handleSendResetEmail = useCallback(async (email: string): Promise<void> => {
+    await requestInternalPasswordReset(email);
+  }, []);
 
   const triggerPrint = useCallback((payload: PrintPayload) => {
     setPrintPayload(payload);
@@ -196,6 +263,8 @@ export default function App() {
         onSelectAccount={store.selectAccount}
         onSetupRoleAccount={store.setupRoleAccount}
         onSignIn={store.signIn}
+        onFirebaseSignIn={handleFirebaseSignIn}
+        onSendResetEmail={handleSendResetEmail}
       />
     );
   }
