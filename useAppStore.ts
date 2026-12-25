@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AccountId,
   Apartment,
@@ -29,6 +29,7 @@ import {
   generateReceiptNumber,
 } from "./finance";
 import { isValidYearMonth } from "./months";
+import { pushBuildingToFirestore } from "./firebaseSync";
 
 const DB_STORAGE_KEY = "sandouk_aadl_db_v1";
 const AUTH_STORAGE_KEY = "sandouk_aadl_auth_v1";
@@ -253,6 +254,32 @@ export function createDefaultDatabase(): AppDatabase {
   };
 }
 
+function normalizeBuildingData(id: BuildingId, src: Partial<BuildingData> | null | undefined, fallback: BuildingData): BuildingData {
+  if (!src || typeof src !== "object") return fallback;
+  const aptMap = new Map<number, Apartment>();
+  for (const a of Array.isArray(src.apartments) ? src.apartments : []) {
+    if (a && a.number >= 1 && a.number <= 40) aptMap.set(a.number, a);
+  }
+  const apartments = createEmptyApartments().map((def) => ({
+    ...def,
+    ...(aptMap.get(def.number) || {}),
+  }));
+  return {
+    id,
+    name: src.name || fallback.name,
+    baseOpeningBalance: Number.isFinite(src.baseOpeningBalance)
+      ? Number(src.baseOpeningBalance)
+      : fallback.baseOpeningBalance,
+    apartments,
+    monthConfigs:
+      src.monthConfigs && typeof src.monthConfigs === "object"
+        ? src.monthConfigs
+        : fallback.monthConfigs,
+    receipts: Array.isArray(src.receipts) ? src.receipts : fallback.receipts,
+    expenses: Array.isArray(src.expenses) ? src.expenses : fallback.expenses,
+  };
+}
+
 function normalizeLoadedDb(raw: Partial<AppDatabase> | null): AppDatabase {
   const base = createDefaultDatabase();
   if (!raw || typeof raw !== "object") return base;
@@ -283,25 +310,7 @@ function normalizeLoadedDb(raw: Partial<AppDatabase> | null): AppDatabase {
 
   const buildings = { ...base.buildings };
   for (const id of BUILDING_IDS) {
-    const src = raw.buildings?.[id];
-    if (!src) continue;
-    const aptMap = new Map<number, Apartment>();
-    for (const a of Array.isArray(src.apartments) ? src.apartments : []) {
-      if (a && a.number >= 1 && a.number <= 40) aptMap.set(a.number, a);
-    }
-    const apartments = createEmptyApartments().map((def) => ({
-      ...def,
-      ...(aptMap.get(def.number) || {}),
-    }));
-    buildings[id] = {
-      id,
-      name: src.name || `العمارة ${id}`,
-      baseOpeningBalance: Number.isFinite(src.baseOpeningBalance) ? Number(src.baseOpeningBalance) : 0,
-      apartments,
-      monthConfigs: src.monthConfigs && typeof src.monthConfigs === "object" ? src.monthConfigs : {},
-      receipts: Array.isArray(src.receipts) ? src.receipts : [],
-      expenses: Array.isArray(src.expenses) ? src.expenses : [],
-    };
+    buildings[id] = normalizeBuildingData(id, raw.buildings?.[id], base.buildings[id]);
   }
 
   return {
@@ -390,7 +399,10 @@ function loadRemembered(): RememberedCredentials | null {
     if (!parsed.enabled || !parsed.token) return null;
     return {
       enabled: true,
-      accountId: parsed.accountId && ACCOUNT_IDS.includes(parsed.accountId) ? parsed.accountId : "tech_coordinator",
+      accountId:
+        parsed.accountId && ACCOUNT_IDS.includes(parsed.accountId)
+          ? parsed.accountId
+          : "tech_coordinator",
       username: parsed.username || "",
       token: parsed.token,
     };
@@ -430,10 +442,12 @@ export function useAppStore() {
   });
   const [queueCount, setQueueCount] = useState<number>(() => window.CloudSync?.getQueueCount() || 0);
 
+  const firebaseUidRef = useRef<string | undefined>(undefined);
+  const isApplyingRemoteRef = useRef<boolean>(false);
+
   const authAccount: AuthAccount | null = roleAccounts[selectedAccountId] || null;
   const permissions = getRolePermissions(authAccount, db.selectedBuildingId);
 
-  // Save db to localStorage
   useEffect(() => {
     try {
       localStorage.setItem(DB_STORAGE_KEY, JSON.stringify(db));
@@ -442,7 +456,6 @@ export function useAppStore() {
     }
   }, [db]);
 
-  // Save role accounts & keep legacy mirror for tech_coordinator
   useEffect(() => {
     try {
       localStorage.setItem(ROLES_STORAGE_KEY, JSON.stringify(roleAccounts));
@@ -454,13 +467,11 @@ export function useAppStore() {
     }
   }, [roleAccounts]);
 
-  // Sync HTML lang & dir attributes
   useEffect(() => {
     document.documentElement.lang = db.lang;
     document.documentElement.dir = db.lang === "ar" ? "rtl" : "ltr";
   }, [db.lang]);
 
-  // Listen to cloud sync events
   useEffect(() => {
     const onQueue = (e: Event) => {
       const detail = (e as CustomEvent<{ count: number }>).detail;
@@ -484,6 +495,107 @@ export function useAppStore() {
       setQueueCount(window.CloudSync?.getQueueCount() || 0);
     });
   }, []);
+
+  const syncBuildingNow = useCallback((buildingId: BuildingId, building: BuildingData) => {
+    if (isApplyingRemoteRef.current) return;
+    pushBuildingToFirestore(buildingId, building, firebaseUidRef.current)
+      .then(() => {
+        setDb((prev) => ({ ...prev, lastCloudSyncAt: new Date().toISOString() }));
+      })
+      .catch(() => {
+        // Keep local data; offline/retry sync will recover
+      });
+  }, []);
+
+  const setFirebaseSession = useCallback(
+    (payload: {
+      uid: string;
+      email: string;
+      accountId: AccountId;
+      role: UserRole;
+      assignedBuildingId?: BuildingId;
+      displayName?: string;
+      remember: boolean;
+    }) => {
+      firebaseUidRef.current = payload.uid;
+      const resolvedAccountId: AccountId =
+        payload.role === "building_head" && payload.assignedBuildingId
+          ? (`building_${payload.assignedBuildingId}` as AccountId)
+          : payload.role === "president"
+            ? "president"
+            : payload.role === "tech_coordinator"
+              ? "tech_coordinator"
+              : payload.accountId;
+
+      const meta = ACCOUNT_META[resolvedAccountId];
+      const existing = roleAccounts[resolvedAccountId];
+      const sessionAccount: AuthAccount = {
+        id: resolvedAccountId,
+        role: payload.role,
+        assignedBuildingId: payload.assignedBuildingId ?? meta.assignedBuildingId,
+        username: payload.email,
+        passwordHash: existing?.passwordHash || "firebase-auth",
+        salt: existing?.salt || "",
+        iterations: existing?.iterations || 100000,
+        displayName: payload.displayName || existing?.displayName || meta.labelAr,
+        updatedAt: new Date().toISOString(),
+      };
+
+      setRoleAccounts((prev) => ({ ...prev, [resolvedAccountId]: sessionAccount }));
+      setSelectedAccountId(resolvedAccountId);
+      try {
+        localStorage.setItem(ACTIVE_ACCOUNT_KEY, resolvedAccountId);
+      } catch {
+        // Ignore storage errors
+      }
+
+      if (payload.remember) {
+        const rec: RememberedCredentials = {
+          enabled: true,
+          accountId: resolvedAccountId,
+          username: payload.email,
+          token: existing?.passwordHash ? encodeDeviceToken("") : "",
+        };
+        if (rec.token) {
+          localStorage.setItem(REMEMBER_KEY, JSON.stringify(rec));
+          setRemembered(rec);
+        }
+      }
+
+      if (sessionAccount.assignedBuildingId) {
+        setDb((prev) => ({
+          ...prev,
+          selectedBuildingId: sessionAccount.assignedBuildingId!,
+        }));
+      }
+
+      sessionStorage.setItem(SESSION_ACTIVE_KEY, "1");
+      setIsAuthenticated(true);
+    },
+    [roleAccounts]
+  );
+
+  const applyRemoteBuildingSnapshot = useCallback(
+    (buildingId: BuildingId, remoteData: Partial<BuildingData>) => {
+      isApplyingRemoteRef.current = true;
+      setDb((prev) => {
+        const current = prev.buildings[buildingId];
+        const normalized = normalizeBuildingData(buildingId, remoteData, current);
+        return {
+          ...prev,
+          lastCloudSyncAt: new Date().toISOString(),
+          buildings: {
+            ...prev.buildings,
+            [buildingId]: normalized,
+          },
+        };
+      });
+      window.setTimeout(() => {
+        isApplyingRemoteRef.current = false;
+      }, 0);
+    },
+    []
+  );
 
   const selectAccount = useCallback((accountId: AccountId) => {
     setSelectedAccountId(accountId);
@@ -561,7 +673,6 @@ export function useAppStore() {
     []
   );
 
-  // Backward-compatible wrapper for single-setup callers
   const setupAccount = useCallback(
     async (username: string, password: string, displayName: string, remember: boolean) =>
       setupRoleAccount(selectedAccountId, username, password, displayName, remember),
@@ -672,6 +783,7 @@ export function useAppStore() {
   );
 
   const signOut = useCallback(() => {
+    firebaseUidRef.current = undefined;
     sessionStorage.removeItem(SESSION_ACTIVE_KEY);
     setIsAuthenticated(false);
     window.CloudSync?.signOut();
@@ -693,7 +805,6 @@ export function useAppStore() {
     [remembered, roleAccounts, selectedAccountId]
   );
 
-  // Domain mutations
   const setLang = useCallback((lang: Lang) => {
     setDb((prev) => ({ ...prev, lang }));
   }, []);
@@ -768,6 +879,7 @@ export function useAppStore() {
             });
           }
         }
+        syncBuildingNow(buildingId, updatedBuilding);
         return {
           ...prev,
           buildings: {
@@ -777,7 +889,7 @@ export function useAppStore() {
         };
       });
     },
-    [authAccount, pushToCloud]
+    [authAccount, pushToCloud, syncBuildingNow]
   );
 
   const updateApartment = useCallback(
@@ -789,20 +901,22 @@ export function useAppStore() {
       setDb((prev) => {
         const b = prev.buildings[buildingId];
         const apartments = b.apartments.map((a) => (a.number === aptNumber ? { ...a, ...patch } : a));
+        const updatedBuilding: BuildingData = { ...b, apartments };
         if (window.CloudSync) {
           const p = window.CloudSync.getPaths();
           pushToCloud(p.residents(buildingId), { buildingId, apartments });
         }
+        syncBuildingNow(buildingId, updatedBuilding);
         return {
           ...prev,
           buildings: {
             ...prev.buildings,
-            [buildingId]: { ...b, apartments },
+            [buildingId]: updatedBuilding,
           },
         };
       });
     },
-    [authAccount, pushToCloud]
+    [authAccount, pushToCloud, syncBuildingNow]
   );
 
   const recordPayment = useCallback(
@@ -857,14 +971,16 @@ export function useAppStore() {
 
       setDb((prev) => {
         const cur = prev.buildings[params.buildingId];
+        const updatedBuilding: BuildingData = {
+          ...cur,
+          receipts: [receipt, ...cur.receipts],
+        };
+        syncBuildingNow(params.buildingId, updatedBuilding);
         return {
           ...prev,
           buildings: {
             ...prev.buildings,
-            [params.buildingId]: {
-              ...cur,
-              receipts: [receipt, ...cur.receipts],
-            },
+            [params.buildingId]: updatedBuilding,
           },
         };
       });
@@ -888,7 +1004,7 @@ export function useAppStore() {
 
       return receipt;
     },
-    [db, authAccount, selectedAccountId, pushToCloud]
+    [db, authAccount, selectedAccountId, pushToCloud, syncBuildingNow]
   );
 
   const cancelReceipt = useCallback(
@@ -910,6 +1026,7 @@ export function useAppStore() {
           };
           return updatedReceipt;
         });
+        const updatedBuilding: BuildingData = { ...b, receipts };
         if (updatedReceipt && window.CloudSync) {
           const r: ReceiptRecord = updatedReceipt;
           const p = window.CloudSync.getPaths();
@@ -923,16 +1040,17 @@ export function useAppStore() {
             cancelledAt: r.cancelledAt,
           });
         }
+        syncBuildingNow(buildingId, updatedBuilding);
         return {
           ...prev,
           buildings: {
             ...prev.buildings,
-            [buildingId]: { ...b, receipts },
+            [buildingId]: updatedBuilding,
           },
         };
       });
     },
-    [authAccount, pushToCloud]
+    [authAccount, pushToCloud, syncBuildingNow]
   );
 
   const addExpense = useCallback(
@@ -966,14 +1084,16 @@ export function useAppStore() {
 
       setDb((prev) => {
         const b = prev.buildings[params.buildingId];
+        const updatedBuilding: BuildingData = {
+          ...b,
+          expenses: [expense, ...b.expenses],
+        };
+        syncBuildingNow(params.buildingId, updatedBuilding);
         return {
           ...prev,
           buildings: {
             ...prev.buildings,
-            [params.buildingId]: {
-              ...b,
-              expenses: [expense, ...b.expenses],
-            },
+            [params.buildingId]: updatedBuilding,
           },
         };
       });
@@ -987,7 +1107,7 @@ export function useAppStore() {
       }
       return expense;
     },
-    [authAccount, selectedAccountId, pushToCloud]
+    [authAccount, selectedAccountId, pushToCloud, syncBuildingNow]
   );
 
   const cancelExpense = useCallback(
@@ -1004,21 +1124,23 @@ export function useAppStore() {
           updatedExp = { ...e, status: "cancelled" };
           return updatedExp;
         });
+        const updatedBuilding: BuildingData = { ...b, expenses };
         if (updatedExp && window.CloudSync) {
           const e: ExpenseRecord = updatedExp;
           const p = window.CloudSync.getPaths();
           pushToCloud(p.expense(buildingId, e.month, e.id), e as unknown as Record<string, unknown>);
         }
+        syncBuildingNow(buildingId, updatedBuilding);
         return {
           ...prev,
           buildings: {
             ...prev.buildings,
-            [buildingId]: { ...b, expenses },
+            [buildingId]: updatedBuilding,
           },
         };
       });
     },
-    [authAccount, pushToCloud]
+    [authAccount, pushToCloud, syncBuildingNow]
   );
 
   const exportBackupJson = useCallback(() => {
@@ -1037,23 +1159,52 @@ export function useAppStore() {
         }
         const normalized = normalizeLoadedDb(parsed as Partial<AppDatabase>);
         setDb(normalized);
+        for (const id of BUILDING_IDS) {
+          syncBuildingNow(id, normalized.buildings[id]);
+        }
         return { ok: true };
       } catch {
         return { ok: false };
       }
     },
-    [permissions.canRunMaintenance]
+    [permissions.canRunMaintenance, syncBuildingNow]
   );
 
   const triggerCloudSync = useCallback(async () => {
-    if (!window.CloudSync) return { ok: false, queued: true, synced: 0, remaining: queueCount };
-    const snapRes = await window.CloudSync.syncSnapshot(db);
-    const flushRes = await window.CloudSync.flushQueue();
-    setQueueCount(flushRes.remaining);
-    if (snapRes.ok) {
+    let pushed = 0;
+    for (const id of BUILDING_IDS) {
+      try {
+        await pushBuildingToFirestore(id, db.buildings[id], firebaseUidRef.current);
+        pushed += 1;
+      } catch {
+        // Continue syncing remaining buildings
+      }
+    }
+
+    if (window.CloudSync) {
+      const snapRes = await window.CloudSync.syncSnapshot(db).catch(() => ({
+        ok: false,
+        queued: true,
+      }));
+      const flushRes = await window.CloudSync.flushQueue().catch(() => ({
+        synced: pushed,
+        remaining: queueCount,
+      }));
+      setQueueCount(flushRes.remaining);
+      if (pushed > 0 || snapRes.ok) {
+        setDb((prev) => ({ ...prev, lastCloudSyncAt: new Date().toISOString() }));
+      }
+      return {
+        ok: pushed > 0 || Boolean(snapRes.ok),
+        queued: Boolean(snapRes.queued),
+        ...flushRes,
+      };
+    }
+
+    if (pushed > 0) {
       setDb((prev) => ({ ...prev, lastCloudSyncAt: new Date().toISOString() }));
     }
-    return { ok: Boolean(snapRes.ok), queued: Boolean(snapRes.queued), ...flushRes };
+    return { ok: pushed > 0, queued: pushed === 0, synced: pushed, remaining: 0 };
   }, [db, queueCount]);
 
   return {
@@ -1084,5 +1235,7 @@ export function useAppStore() {
     exportBackupJson,
     importBackupJson,
     triggerCloudSync,
+    setFirebaseSession,
+    applyRemoteBuildingSnapshot,
   };
 }
