@@ -219,7 +219,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         <PWAInstallButton t={t} variant="light" />
       </header>
 
-      <main className="flex-1 flex flex-col items-center justify-center px-4 py-6 pb-24">
+      <main className="flex-1 flex flex-col items-center justify-center px-4 py-6 pb-32">
         {!showLoginForm ? (
           /* ===================== الخطوة 1: شاشة اختيار الدور / العمارة ===================== */
           <div className="w-full max-w-md space-y-5">
@@ -302,7 +302,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </div>
 
             {/* أزرار تبديل اللغة في الأسفل */}
-            <div className="flex items-center justify-center gap-2 pt-2 pb-4">
+            <div className="flex items-center justify-center gap-2 pt-2 pb-6">
               {(["ar", "fr", "en"] as Lang[]).map((code) => (
                 <button
                   key={code}
@@ -331,179 +331,3 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     ? "Cité AADL - Théniet El Had"
                     : "AADL Cite - Theniet El Had"}
               </div>
-              <div className="text-[11px] text-white/80 mt-0.5">
-                {lang === "ar"
-                  ? "المصلحة الإدارية لتسيير صندوق العمارة"
-                  : t.appSubtitle}
-              </div>
-            </div>
-
-            <div className="p-6 space-y-5">
-              <div className="text-center space-y-2">
-                <AppBrandIcon
-                  alt={t.appName}
-                  wrapperClassName="w-14 h-14 mx-auto rounded-2xl bg-[#0f2942] flex items-center justify-center shadow-sm"
-                  imgClassName="w-10 h-10 rounded-lg"
-                  fallbackIconClassName="w-7 h-7 text-[#e5c16a]"
-                />
-                <h2 className="text-lg font-bold text-[#0f2942]">
-                  {lang === "ar"
-                    ? `تسجيل الدخول - ${getAccountLabel(activeAccountId, lang)}`
-                    : `${getAccountLabel(activeAccountId, lang)}`}
-                </h2>
-                <p className="text-xs text-slate-500">
-                  {isSetup
-                    ? lang === "ar"
-                      ? "تهيئة كلمة السر لأول مرة على هذا الجهاز"
-                      : t.platformSetupSubtitle
-                    : lang === "ar"
-                      ? "أدخل اسم المستخدم وكلمة السر."
-                      : "Enter your username and password."}
-                </p>
-              </div>
-
-              {roleAccounts[activeAccountId] && (
-                <div className="flex justify-center">
-                  <button
-                    type="button"
-                    onClick={() => setForceSetupMode((v) => !v)}
-                    className="text-xs font-medium text-slate-600 hover:text-[#0f2942] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg hover:bg-slate-100 transition-colors"
-                  >
-                    <KeyRound className="w-3.5 h-3.5" />
-                    {isSetup
-                      ? lang === "ar"
-                        ? "العودة لتسجيل الدخول"
-                        : "Back to sign in"
-                      : lang === "ar"
-                        ? "إعادة تهيئة محلية"
-                        : "Reset local"}
-                  </button>
-                </div>
-              )}
-
-              <form onSubmit={handleSubmit} className="space-y-3.5">
-                <div className="relative">
-                  <User className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    placeholder={t.username}
-                    autoComplete="username"
-                    autoCapitalize="off"
-                    autoCorrect="off"
-                    required
-                    className="w-full h-11 ps-10 pe-3.5 rounded-xl border border-slate-200 bg-slate-50 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0f2942]/15 focus:border-[#0f2942] focus:bg-white transition-all"
-                  />
-                </div>
-
-                {isSetup && (
-                  <input
-                    type="text"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder={t.displayName}
-                    className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-slate-50 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0f2942]/15 focus:border-[#0f2942] focus:bg-white transition-all"
-                  />
-                )}
-
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
-                  <input
-                    type={showPwd ? "text" : "password"}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder={t.password}
-                    autoComplete={isSetup ? "new-password" : "current-password"}
-                    autoCapitalize="off"
-                    autoCorrect="off"
-                    required
-                    className="w-full h-11 ps-10 pe-10 rounded-xl border border-slate-200 bg-slate-50 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0f2942]/15 focus:border-[#0f2942] focus:bg-white transition-all"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPwd((v) => !v)}
-                    aria-label={showPwd ? "Hide password" : "Show password"}
-                    className="absolute top-1/2 -translate-y-1/2 end-3 p-1 text-slate-400 hover:text-slate-700"
-                  >
-                    {showPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-
-                {isSetup && (
-                  <input
-                    type={showPwd ? "text" : "password"}
-                    value={confirmPwd}
-                    onChange={(e) => setConfirmPwd(e.target.value)}
-                    placeholder={t.confirmPassword}
-                    autoComplete="new-password"
-                    autoCapitalize="off"
-                    autoCorrect="off"
-                    required
-                    className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-slate-50 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0f2942]/15 focus:border-[#0f2942] focus:bg-white transition-all"
-                  />
-                )}
-
-                {!isSetup && (
-                  <div className="flex items-center justify-between text-xs pt-0.5">
-                    <label className="flex items-center gap-2 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={remember}
-                        onChange={(e) => setRemember(e.target.checked)}
-                        className="w-3.5 h-3.5 rounded border-slate-300 text-[#0f2942] focus:ring-[#0f2942]"
-                      />
-                      <span className="text-slate-600">{t.rememberOnDevice}</span>
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setShowResetModal(true)}
-                      className="font-medium text-[#0f2942] hover:underline"
-                    >
-                      {lang === "ar"
-                        ? "نسيت كلمة المرور؟"
-                        : lang === "fr"
-                          ? "Mot de passe oublié ?"
-                          : "Forgot password?"}
-                    </button>
-                  </div>
-                )}
-
-                {error && (
-                  <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-medium text-rose-700 text-center">
-                    {error}
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="w-full h-11 rounded-xl bg-[#0f2942] hover:bg-[#163a5c] disabled:opacity-60 text-white text-sm font-bold transition-colors flex items-center justify-center gap-2 shadow-sm"
-                >
-                  <ShieldCheck className="w-4 h-4" />
-                  <span>{isSetup ? t.createAccountBtn : lang === "ar" ? "دخول" : t.signInBtn}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleBackToList}
-                  className="w-full h-11 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[#0f2942] text-sm font-semibold transition-colors flex items-center justify-center gap-2"
-                >
-                  <ArrowRight className="w-4 h-4" />
-                  <span>{lang === "ar" ? "الرئيسية" : lang === "fr" ? "Accueil" : "Home"}</span>
-                </button>
-              </form>
-            </div>
-          </div>
-        )}
-      </main>
-
-      <ForgotPasswordModal
-        isOpen={showResetModal}
-        initialEmail={resetEmailSeed}
-        onClose={() => setShowResetModal(false)}
-        onSendResetEmail={onSendResetEmail ?? sendManagerPasswordReset}
-      />
-    </div>
-  );
-};
