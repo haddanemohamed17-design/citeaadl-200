@@ -99,7 +99,7 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
   const [hideNames, setHideNames] = useState(true);
   const [apartmentFilter, setApartmentFilter] = useState<ApartmentFilterTab>("all");
   const [exemptionKindFilter, setExemptionKindFilter] = useState<"all" | ExemptionReasonKind>("all");
-  const [showPrintPreview, setShowPrintPreview] = useState(false);
+  const [showApercuInline, setShowApercuInline] = useState(true);
   const [syncing, setSyncing] = useState(false);
 
   const buildingsList = useMemo(
@@ -265,7 +265,7 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8" />
-  <title>ملصق مدخل العمارة - ${report.scopeLabel}</title>
+  <title>لوحة الإعلانات - ${report.scopeLabel}</title>
   <style>
     body { font-family: system-ui, -apple-system, sans-serif; margin: 24px; color: #0f172a; }
     .header { border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 16px; display: flex; justify-content: space-between; }
@@ -312,7 +312,7 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
 </html>`;
   };
 
-  const triggerNativePrint = () => {
+  const triggerPrint = () => {
     if (onPrintNoticeboard) {
       onPrintNoticeboard({
         scopeBuildingId,
@@ -338,8 +338,8 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
       try {
         window.print();
       } catch {
-        setShowPrintPreview(true);
-        onToast("تم فتح نافذة Aperçu للطباعة");
+        setShowApercuInline(true);
+        onToast("تم عرض Aperçu المباشر للوحة الإعلانات");
       }
     }, 150);
   };
@@ -410,7 +410,7 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
           ))}
         </div>
 
-        {/* Trend, Privacy & Aperçu / Print */}
+        {/* Trend, Privacy, Aperçu & Print */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
           <div className="inline-flex items-center gap-2 text-xs font-semibold px-3 py-1.5 rounded-full bg-slate-100">
             {report.trendDirection === "up" && (
@@ -453,31 +453,91 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
 
             <button
               type="button"
-              onClick={() => setShowPrintPreview(true)}
+              onClick={() => setShowApercuInline((prev) => !prev)}
               className="h-9 px-3.5 rounded-xl border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 text-xs font-semibold inline-flex items-center gap-1.5"
             >
               <Eye className="w-3.5 h-3.5" />
-              <span>Aperçu / معاينة</span>
+              <span>{showApercuInline ? "إخفاء Aperçu" : "Aperçu اللوحة"}</span>
             </button>
 
             <button
               type="button"
-              onClick={triggerNativePrint}
+              onClick={triggerPrint}
               className="h-9 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span>طباعة ملصق المدخل</span>
+              <span>طباعة لوحة الإعلانات</span>
             </button>
           </div>
         </div>
       </div>
+
+      {/* Inline Aperçu Card */}
+      {showApercuInline && (
+        <div className="bg-white border-2 border-slate-900/15 rounded-2xl p-5 space-y-4 shadow-xs">
+          <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3">
+            <div>
+              <div className="text-[11px] font-bold text-indigo-700">Aperçu — لوحة الإعلانات</div>
+              <h2 className="text-base font-extrabold text-slate-900">
+                {settings.fundName || t.appName} · {report.scopeLabel}
+              </h2>
+              <div className="text-xs text-slate-600">
+                {report.label} · {report.periodKey} · {hideNames ? "الأسماء مخفية" : "الأسماء ظاهرة"}
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={triggerPrint}
+                className="h-8 px-3 rounded-lg bg-slate-900 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>طباعة</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowApercuInline(false)}
+                className="p-1.5 rounded-lg border border-slate-200 text-slate-600"
+                aria-label="إغلاق Aperçu"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+            <div className="border border-slate-200 rounded-xl p-3">
+              <div className="text-slate-500">الرصيد السابق</div>
+              <div className="font-bold font-mono mt-0.5">{formatCurrency(report.openingBalance, lang)}</div>
+            </div>
+            <div className="border border-slate-200 rounded-xl p-3">
+              <div className="text-slate-500">إجمالي المساهمات</div>
+              <div className="font-bold font-mono text-emerald-700 mt-0.5">
+                {formatCurrency(report.totalSubscriptions, lang)}
+              </div>
+            </div>
+            <div className="border border-slate-200 rounded-xl p-3">
+              <div className="text-slate-500">المصاريف</div>
+              <div className="font-bold font-mono text-amber-700 mt-0.5">
+                {formatCurrency(report.totalExpenses, lang)}
+              </div>
+            </div>
+            <div className="border border-slate-900 bg-slate-50 rounded-xl p-3">
+              <div className="text-slate-600">الباقي في الخزينة</div>
+              <div className="font-extrabold font-mono mt-0.5">
+                {formatCurrency(report.closingBalance, lang)}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Exemption Categories & Isolation Section */}
       <div className="bg-white border border-slate-200/80 rounded-2xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
             <Filter className="w-4 h-4 text-indigo-600" />
-            <span>عزل الشقق وتصنيف الإعفاءات</span>
+            <span>خانة الإعفاء وعزل الشقق</span>
           </div>
           <div className="flex flex-wrap gap-1.5">
             {filterChips.map((chip) => (
@@ -498,7 +558,6 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
           </div>
         </div>
 
-        {/* Exemption Reason Selector */}
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
           <span className="text-slate-500 font-semibold ml-1">نوع الإعفاء:</span>
           <button
@@ -743,114 +802,6 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
           </button>
         </div>
       </div>
-
-      {/* Aperçu / Print Preview Modal */}
-      {showPrintPreview && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 no-print">
-          <div className="bg-white rounded-2xl border border-slate-200 w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
-            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
-              <div className="text-sm font-bold text-slate-900">
-                Aperçu — ملصق مدخل العمارة ({report.scopeLabel})
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={triggerNativePrint}
-                  className="h-9 px-4 rounded-xl bg-slate-900 text-white text-xs font-semibold inline-flex items-center gap-1.5"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>طباعة الآن</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowPrintPreview(false)}
-                  className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
-                  aria-label="إغلاق المعاينة"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            <div className="p-6 overflow-y-auto space-y-5 bg-slate-100/70">
-              <div className="bg-white border border-slate-300 rounded-xl p-6 space-y-5">
-                <div className="border-b-2 border-slate-900 pb-3 flex items-start justify-between gap-4">
-                  <div>
-                    <div className="text-xs font-bold text-slate-600">
-                      {settings.fundName || t.appName}
-                    </div>
-                    <h2 className="text-xl font-extrabold text-slate-900 mt-1">
-                      لوحة إعلانات الصندوق — {report.scopeLabel}
-                    </h2>
-                    <div className="text-xs text-slate-600 mt-1">
-                      {report.label} · {report.periodKey}
-                    </div>
-                  </div>
-                  <div className="text-xs font-semibold text-slate-800 bg-slate-100 px-3 py-1.5 rounded-lg">
-                    {report.trendDirection === "up"
-                      ? `تحسّن +${report.trendPercent}%`
-                      : report.trendDirection === "down"
-                        ? `تراجع ${report.trendPercent}%`
-                        : "مستقر"}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                  <div className="border border-slate-200 rounded-lg p-3">
-                    <div className="text-slate-500">الرصيد السابق</div>
-                    <div className="font-bold font-mono mt-1">
-                      {formatCurrency(report.openingBalance, lang)}
-                    </div>
-                  </div>
-                  <div className="border border-slate-200 rounded-lg p-3">
-                    <div className="text-slate-500">إجمالي المساهمات</div>
-                    <div className="font-bold font-mono text-emerald-700 mt-1">
-                      {formatCurrency(report.totalSubscriptions, lang)}
-                    </div>
-                  </div>
-                  <div className="border border-slate-200 rounded-lg p-3">
-                    <div className="text-slate-500">المصاريف</div>
-                    <div className="font-bold font-mono text-amber-700 mt-1">
-                      {formatCurrency(report.totalExpenses, lang)}
-                    </div>
-                  </div>
-                  <div className="border border-slate-900 bg-slate-50 rounded-lg p-3">
-                    <div className="text-slate-600">الباقي في الخزينة</div>
-                    <div className="font-extrabold font-mono mt-1">
-                      {formatCurrency(report.closingBalance, lang)}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  <div className="border border-slate-200 rounded-lg p-3">
-                    <div className="font-bold mb-1">
-                      الشقق المساهمة ({report.paidCount}/{report.eligibleCount})
-                    </div>
-                    <div className="font-mono text-slate-700">
-                      {report.paidApartmentNumbers.length
-                        ? report.paidApartmentNumbers.map((n) => `شقة ${n}`).join("، ")
-                        : "لا يوجد"}
-                    </div>
-                  </div>
-                  <div className="border border-slate-200 rounded-lg p-3">
-                    <div className="font-bold mb-1">
-                      الشقق المعفاة ({enrichedExemptApartments.length})
-                    </div>
-                    <div className="text-slate-700">
-                      {enrichedExemptApartments.length
-                        ? enrichedExemptApartments
-                            .map((a) => `${formatAptLabel(a.number, a.name)} (${a.kindLabel})`)
-                            .join("، ")
-                        : "لا يوجد"}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };
