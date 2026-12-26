@@ -254,7 +254,11 @@ export function createDefaultDatabase(): AppDatabase {
   };
 }
 
-function normalizeBuildingData(id: BuildingId, src: Partial<BuildingData> | null | undefined, fallback: BuildingData): BuildingData {
+function normalizeBuildingData(
+  id: BuildingId,
+  src: (Partial<BuildingData> & { openingBalance?: number }) | null | undefined,
+  fallback: BuildingData
+): BuildingData {
   if (!src || typeof src !== "object") return fallback;
   const aptMap = new Map<number, Apartment>();
   for (const a of Array.isArray(src.apartments) ? src.apartments : []) {
@@ -264,12 +268,16 @@ function normalizeBuildingData(id: BuildingId, src: Partial<BuildingData> | null
     ...def,
     ...(aptMap.get(def.number) || {}),
   }));
+  const rawOpening = Number.isFinite(src.baseOpeningBalance)
+    ? Number(src.baseOpeningBalance)
+    : Number.isFinite(src.openingBalance)
+      ? Number(src.openingBalance)
+      : fallback.baseOpeningBalance;
+
   return {
     id,
     name: src.name || fallback.name,
-    baseOpeningBalance: Number.isFinite(src.baseOpeningBalance)
-      ? Number(src.baseOpeningBalance)
-      : fallback.baseOpeningBalance,
+    baseOpeningBalance: rawOpening,
     apartments,
     monthConfigs:
       src.monthConfigs && typeof src.monthConfigs === "object"
@@ -580,7 +588,16 @@ export function useAppStore() {
       isApplyingRemoteRef.current = true;
       setDb((prev) => {
         const current = prev.buildings[buildingId];
-        const normalized = normalizeBuildingData(buildingId, remoteData, current);
+        const mergedRemote: Partial<BuildingData> & { openingBalance?: number } = {
+          ...remoteData,
+          baseOpeningBalance:
+            remoteData.baseOpeningBalance !== undefined
+              ? remoteData.baseOpeningBalance
+              : (remoteData as { openingBalance?: number }).openingBalance !== undefined
+                ? (remoteData as { openingBalance?: number }).openingBalance
+                : current.baseOpeningBalance,
+        };
+        const normalized = normalizeBuildingData(buildingId, mergedRemote, current);
         return {
           ...prev,
           lastCloudSyncAt: new Date().toISOString(),
@@ -880,6 +897,58 @@ export function useAppStore() {
           }
         }
         syncBuildingNow(buildingId, updatedBuilding);
+        return {
+          ...prev,
+          buildings: {
+            ...prev.buildings,
+            [buildingId]: updatedBuilding,
+          },
+        };
+      });
+    },
+    [authAccount, pushToCloud, syncBuildingNow]
+  );
+
+  const updateBuildingOpeningBalance = useCallback(
+    (buildingId: BuildingId, openingBalance: number) => {
+      const allowed =
+        authAccount?.role === "tech_coordinator" ||
+        (authAccount?.role === "building_head" && authAccount.assignedBuildingId === buildingId);
+      if (!allowed) return;
+
+      const cleanVal = Number.isFinite(Number(openingBalance)) ? Number(openingBalance) : 0;
+
+      setDb((prev) => {
+        const b = prev.buildings[buildingId];
+        if (!b) return prev;
+
+        const updatedBuilding: BuildingData = {
+          ...b,
+          baseOpeningBalance: cleanVal,
+        };
+
+        try {
+          const nextDb: AppDatabase = {
+            ...prev,
+            buildings: {
+              ...prev.buildings,
+              [buildingId]: updatedBuilding,
+            },
+          };
+          localStorage.setItem(DB_STORAGE_KEY, JSON.stringify(nextDb));
+        } catch {
+          // Ignore quota errors
+        }
+
+        if (window.CloudSync) {
+          const p = window.CloudSync.getPaths();
+          pushToCloud(p.buildingMeta(buildingId), {
+            id: buildingId,
+            baseOpeningBalance: cleanVal,
+          });
+        }
+        syncBuildingNow(buildingId, updatedBuilding);
+
         return {
           ...prev,
           buildings: {
@@ -1227,6 +1296,7 @@ export function useAppStore() {
     selectBuilding,
     updateSettings,
     updateBuildingMonthConfig,
+    updateBuildingOpeningBalance,
     updateApartment,
     recordPayment,
     cancelReceipt,
