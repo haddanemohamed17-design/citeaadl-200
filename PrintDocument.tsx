@@ -1,13 +1,8 @@
 import React from "react";
 import { Dictionary } from "./i18n";
-import {
-  BuildingMonthSummary,
-  ExpenseRecord,
-  Lang,
-  ReceiptRecord,
-} from "./types";
-import { getReceiptCategoryBreakdown } from "./finance";
-import { formatCurrency, formatDateTime, formatMonthLabel } from "./months";
+import { ExpenseRecord, Lang, PeriodReportSummary, ReceiptRecord } from "./types";
+import { formatCurrency, formatMonthLabel } from "./months";
+import { getExpenseCategoryLabel } from "./finance";
 
 export type PrintPayload =
   | {
@@ -17,11 +12,26 @@ export type PrintPayload =
     }
   | {
       kind: "statement";
-      summary: BuildingMonthSummary;
+      summary: {
+        month: string;
+        previousBalance: number;
+        totalSubscriptionsCollected: number;
+        totalExpenses: number;
+        remainingBalance: number;
+        paidApartmentsCount: number;
+        totalApartments: number;
+        collectionRatePercent: number;
+      };
       buildingName: string;
       allBuildings: boolean;
       expenses: ExpenseRecord[];
       receipts: ReceiptRecord[];
+    }
+  | {
+      kind: "noticeboard";
+      report: PeriodReportSummary;
+      hideNames: boolean;
+      fundName: string;
     }
   | null;
 
@@ -32,226 +42,191 @@ interface PrintDocumentProps {
 }
 
 export const PrintDocument: React.FC<PrintDocumentProps> = ({ t, lang, payload }) => {
-  if (!payload) return <div id="print-root" />;
+  if (!payload) return null;
 
-  const isRTL = lang === "ar";
+  if (payload.kind === "noticeboard") {
+    const { report, hideNames, fundName } = payload;
+    const trendText =
+      report.trendDirection === "up"
+        ? `تحسّن (+${formatCurrency(report.trendDelta, lang)} / +${report.trendPercent}%)`
+        : report.trendDirection === "down"
+          ? `تراجع (${formatCurrency(report.trendDelta, lang)} / ${report.trendPercent}%)`
+          : "مستقر (0%)";
 
-  return (
-    <div id="print-root" dir={isRTL ? "rtl" : "ltr"} className="font-sans text-[#111827] bg-white p-4">
-      {/* Official Header */}
-      <div className="border-b-2 border-[#123a63] pb-4 mb-6 flex items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-[#123a63]">{t.appName}</h1>
-          <p className="text-xs text-[#4b5563] mt-1">{t.appSubtitle}</p>
-        </div>
-        <div className="text-end text-xs text-[#4b5563] font-mono tabular-nums">
-          <div>{payload.buildingName}</div>
-          <div>{formatDateTime(new Date().toISOString(), lang)}</div>
-        </div>
-      </div>
-
-      {payload.kind === "receipt" ? (
-        (() => {
-          const r = payload.receipt;
-          const b = getReceiptCategoryBreakdown(r);
-          return (
-            <div className="border border-[#123a63] rounded-lg p-6 space-y-5 relative">
-              <div className="flex items-center justify-between border-b border-[#d1d7df] pb-3">
-                <div>
-                  <h2 className="text-xl font-bold text-[#123a63]">{t.receipts.officialReceiptTitle}</h2>
-                  <div className="text-xs text-[#4b5563] mt-0.5 font-mono">
-                    {t.receipts.receiptNo}: {r.receiptNo}
-                  </div>
-                </div>
-                <div
-                  className={`text-sm font-bold ${
-                    r.status === "cancelled" ? "text-[#b91c1c]" : "text-[#15803d]"
-                  }`}
-                >
-                  {r.status === "cancelled" ? t.receipts.statusCancelled : t.receipts.statusActive}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4 text-sm">
-                <div>
-                  <div className="text-xs text-[#6b7280]">{t.common.building} / {t.common.apartment}</div>
-                  <div className="font-semibold">
-                    {payload.buildingName} · {t.residents.aptLabel} {r.apartmentNumber}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-xs text-[#6b7280]">{t.residents.residentName}</div>
-                  <div className="font-semibold">{r.residentName || `${t.residents.aptLabel} ${r.apartmentNumber}`}</div>
-                </div>
-                <div>
-                  <div className="text-xs text-[#6b7280]">{t.receipts.dateTime}</div>
-                  <div className="font-mono tabular-nums">{formatDateTime(r.createdAt, lang)}</div>
-                </div>
-                <div>
-                  <div className="text-xs text-[#6b7280]">{t.receipts.periodLabel}</div>
-                  <div>
-                    {r.fromMonth === r.toMonth
-                      ? formatMonthLabel(r.fromMonth, lang)
-                      : `${formatMonthLabel(r.fromMonth, lang)} → ${formatMonthLabel(r.toMonth, lang)}`}
-                  </div>
-                </div>
-              </div>
-
-              <table className="w-full text-sm border-collapse border border-[#d1d7df]">
-                <thead>
-                  <tr className="bg-[#f2f3f5]">
-                    <th className="border border-[#d1d7df] py-2 px-3 text-start">{t.common.month}</th>
-                    <th className="border border-[#d1d7df] py-2 px-3 text-start">{t.common.status}</th>
-                    <th className="border border-[#d1d7df] py-2 px-3 text-end">{t.expenses.amountLabel}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {r.items.map((item) => (
-                    <tr key={item.month}>
-                      <td className="border border-[#d1d7df] py-1.5 px-3 font-mono tabular-nums">
-                        {formatMonthLabel(item.month, lang)}
-                      </td>
-                      <td className="border border-[#d1d7df] py-1.5 px-3">
-                        {item.category === "arrears"
-                          ? t.residents.catArrears
-                          : item.category === "advance"
-                            ? t.residents.catAdvance
-                            : t.residents.catCurrent}
-                      </td>
-                      <td className="border border-[#d1d7df] py-1.5 px-3 text-end font-mono tabular-nums">
-                        {formatCurrency(item.amount, lang)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              <div className="flex flex-wrap justify-between items-center gap-3 bg-[#f2f3f5] border border-[#123a63] rounded p-4">
-                <div className="text-xs text-[#374151] space-x-3 rtl:space-x-reverse">
-                  {b.arrears.length > 0 && <span>{t.residents.catArrears}: {formatCurrency(b.arrearsTotal, lang)}</span>}
-                  {b.current.length > 0 && <span>{t.residents.catCurrent}: {formatCurrency(b.currentTotal, lang)}</span>}
-                  {b.advance.length > 0 && <span>{t.residents.catAdvance}: {formatCurrency(b.advanceTotal, lang)}</span>}
-                </div>
-                <div className="text-xl font-bold font-mono tabular-nums text-[#123a63]">
-                  {t.receipts.amountLabel}: {formatCurrency(r.totalAmount, lang)}
-                </div>
-              </div>
-
-              {r.status === "cancelled" && (
-                <div className="border border-[#dc2626] bg-[#fef2f2] text-[#b91c1c] p-3 text-xs font-semibold">
-                  {t.receipts.cancelledNotice} {r.cancelReason ? `(${r.cancelReason})` : ""}
-                </div>
-              )}
-
-              <div className="pt-8 flex justify-between text-xs text-[#4b5563]">
-                <div>{t.receipts.stampLabel}</div>
-                <div>{t.appName}</div>
-              </div>
-            </div>
-          );
-        })()
-      ) : (
-        <div className="space-y-6">
+    return (
+      <div className="print-only p-8 text-slate-900 bg-white space-y-6" dir={lang === "ar" ? "rtl" : "ltr"}>
+        <div className="border-b-2 border-slate-900 pb-4 flex items-start justify-between gap-4">
           <div>
-            <h2 className="text-xl font-bold text-[#123a63]">
-              {t.statements.monthlyStatementTitle} · {formatMonthLabel(payload.summary.month, lang)}
-            </h2>
-            <p className="text-xs text-[#4b5563] mt-0.5">
-              {payload.allBuildings ? t.buildingsTotalRow : payload.buildingName} — {t.statements.sequentialNote}
+            <div className="text-xs font-bold text-slate-600">{fundName || t.appName}</div>
+            <h1 className="text-2xl font-extrabold mt-1">
+              لوحة إعلانات الصندوق — {report.scopeLabel}
+            </h1>
+            <p className="text-sm text-slate-600 mt-1">
+              الفترة: <strong>{report.label}</strong> · {report.periodKey}
             </p>
           </div>
-
-          <table className="w-full text-sm border-collapse border border-[#d1d7df]">
-            <tbody>
-              <tr>
-                <td className="border border-[#d1d7df] py-2.5 px-4 font-medium bg-[#f8fafc]">{t.metrics.previousBalance}</td>
-                <td className="border border-[#d1d7df] py-2.5 px-4 text-end font-mono tabular-nums font-semibold">
-                  {formatCurrency(payload.summary.previousBalance, lang)}
-                </td>
-              </tr>
-              <tr>
-                <td className="border border-[#d1d7df] py-2.5 px-4 font-medium">{t.metrics.currentCollected}</td>
-                <td className="border border-[#d1d7df] py-2.5 px-4 text-end font-mono tabular-nums">
-                  {formatCurrency(payload.summary.currentMonthCollected, lang)}
-                </td>
-              </tr>
-              <tr>
-                <td className="border border-[#d1d7df] py-2.5 px-4 font-medium">{t.metrics.arrearsCollected}</td>
-                <td className="border border-[#d1d7df] py-2.5 px-4 text-end font-mono tabular-nums">
-                  {formatCurrency(payload.summary.arrearsCollected, lang)}
-                </td>
-              </tr>
-              <tr>
-                <td className="border border-[#d1d7df] py-2.5 px-4 font-medium">{t.metrics.advanceCollected}</td>
-                <td className="border border-[#d1d7df] py-2.5 px-4 text-end font-mono tabular-nums">
-                  {formatCurrency(payload.summary.advanceCollected, lang)}
-                </td>
-              </tr>
-              <tr>
-                <td className="border border-[#d1d7df] py-2.5 px-4 font-bold bg-[#f8fafc]">{t.metrics.subscriptions}</td>
-                <td className="border border-[#d1d7df] py-2.5 px-4 text-end font-mono tabular-nums font-bold text-[#15803d]">
-                  {formatCurrency(payload.summary.totalSubscriptionsCollected, lang)}
-                </td>
-              </tr>
-              <tr>
-                <td className="border border-[#d1d7df] py-2.5 px-4 font-bold bg-[#f8fafc]">{t.metrics.expenses}</td>
-                <td className="border border-[#d1d7df] py-2.5 px-4 text-end font-mono tabular-nums font-bold text-[#b91c1c]">
-                  {formatCurrency(payload.summary.totalExpenses, lang)}
-                </td>
-              </tr>
-              <tr className="bg-[#edf2f7]">
-                <td className="border border-[#123a63] py-3 px-4 font-bold text-[#123a63] text-base">
-                  {t.metrics.remainingBalance}
-                </td>
-                <td className="border border-[#123a63] py-3 px-4 text-end font-mono tabular-nums font-bold text-[#123a63] text-lg">
-                  {formatCurrency(payload.summary.remainingBalance, lang)}
-                </td>
-              </tr>
-              <tr>
-                <td className="border border-[#d1d7df] py-2 px-4">{t.metrics.subscribersRatio}</td>
-                <td className="border border-[#d1d7df] py-2 px-4 text-end font-mono tabular-nums">
-                  {payload.summary.paidApartmentsCount}/{payload.summary.totalApartments} ({payload.summary.collectionRatePercent}%)
-                </td>
-              </tr>
-            </tbody>
-          </table>
-
-          {payload.expenses.filter((e) => e.status === "active").length > 0 && (
-            <div>
-              <h3 className="text-sm font-bold text-[#123a63] mb-2">{t.expenses.title}</h3>
-              <table className="w-full text-xs border-collapse border border-[#d1d7df]">
-                <thead>
-                  <tr className="bg-[#f8fafc]">
-                    <th className="border border-[#d1d7df] py-1.5 px-2 text-start">{t.expenses.dateLabel}</th>
-                    <th className="border border-[#d1d7df] py-1.5 px-2 text-start">{t.expenses.descriptionLabel}</th>
-                    <th className="border border-[#d1d7df] py-1.5 px-2 text-start">{t.expenses.beneficiaryLabel}</th>
-                    <th className="border border-[#d1d7df] py-1.5 px-2 text-end">{t.expenses.amountLabel}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {payload.expenses
-                    .filter((e) => e.status === "active")
-                    .map((e) => (
-                      <tr key={e.id}>
-                        <td className="border border-[#d1d7df] py-1.5 px-2 font-mono">{e.date}</td>
-                        <td className="border border-[#d1d7df] py-1.5 px-2">{e.description}</td>
-                        <td className="border border-[#d1d7df] py-1.5 px-2">{e.beneficiary || "—"}</td>
-                        <td className="border border-[#d1d7df] py-1.5 px-2 text-end font-mono tabular-nums">
-                          {formatCurrency(e.amount, lang)}
-                        </td>
-                      </tr>
-                    ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          <div className="pt-8 flex justify-between text-xs text-[#4b5563]">
-            <div>{t.receipts.stampLabel}</div>
-            <div>{formatMonthLabel(payload.summary.month, lang)}</div>
+          <div className="text-end text-xs text-slate-600 font-mono">
+            <div>حالة الخزينة</div>
+            <div className="text-sm font-bold text-slate-900 mt-1">{trendText}</div>
           </div>
         </div>
-      )}
+
+        {/* الأرقام الأساسية */}
+        <div className="grid grid-cols-4 gap-3">
+          <div className="border border-slate-300 rounded-lg p-3">
+            <div className="text-xs text-slate-600">الرصيد السابق</div>
+            <div className="text-base font-bold font-mono mt-1">
+              {formatCurrency(report.openingBalance, lang)}
+            </div>
+          </div>
+          <div className="border border-slate-300 rounded-lg p-3">
+            <div className="text-xs text-slate-600">إجمالي المساهمات</div>
+            <div className="text-base font-bold font-mono mt-1">
+              {formatCurrency(report.totalSubscriptions, lang)}
+            </div>
+            <div className="text-[11px] text-slate-600 mt-0.5">
+              نسبة التحصيل: {report.collectionRatePercent}%
+            </div>
+          </div>
+          <div className="border border-slate-300 rounded-lg p-3">
+            <div className="text-xs text-slate-600">مجموع المصاريف</div>
+            <div className="text-base font-bold font-mono mt-1">
+              {formatCurrency(report.totalExpenses, lang)}
+            </div>
+            <div className="text-[11px] text-slate-600 mt-0.5">
+              نسبة من المداخيل: {report.expenseRatioOfIncomePercent}%
+            </div>
+          </div>
+          <div className="border border-slate-900 rounded-lg p-3 bg-slate-50">
+            <div className="text-xs text-slate-700">الباقي في الخزينة</div>
+            <div className="text-base font-extrabold font-mono mt-1">
+              {formatCurrency(report.closingBalance, lang)}
+            </div>
+            <div className="text-[11px] text-slate-600 mt-0.5">
+              نسبة المتبقي: {report.remainingShareOfTotalFundsPercent}%
+            </div>
+          </div>
+        </div>
+
+        {/* تفصيل المصاريف */}
+        <div className="border border-slate-300 rounded-lg overflow-hidden">
+          <div className="bg-slate-100 px-4 py-2 text-xs font-bold border-b border-slate-300">
+            تفصيل المصاريف حسب النوع
+          </div>
+          {report.expensesByCategory.length === 0 ? (
+            <div className="px-4 py-3 text-xs text-slate-600">لا توجد مصاريف مسجلة في هذه الفترة.</div>
+          ) : (
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50">
+                  <th className="text-start px-4 py-2">النوع</th>
+                  <th className="text-end px-4 py-2">المبلغ</th>
+                  <th className="text-end px-4 py-2">من المصاريف</th>
+                  <th className="text-end px-4 py-2">من المداخيل</th>
+                </tr>
+              </thead>
+              <tbody>
+                {report.expensesByCategory.map((row) => (
+                  <tr key={row.category} className="border-b border-slate-200 last:border-0">
+                    <td className="px-4 py-2 font-semibold">
+                      {getExpenseCategoryLabel(row.category, lang)}
+                    </td>
+                    <td className="px-4 py-2 text-end font-mono">
+                      {formatCurrency(row.amount, lang)}
+                    </td>
+                    <td className="px-4 py-2 text-end font-mono">{row.shareOfExpensesPercent}%</td>
+                    <td className="px-4 py-2 text-end font-mono">{row.shareOfIncomePercent}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+
+        {/* شفافية الشقق */}
+        <div className="grid grid-cols-2 gap-4 text-xs">
+          <div className="border border-slate-300 rounded-lg p-3 space-y-1.5">
+            <div className="font-bold">
+              الشقق المساهمة ({report.paidCount}/{report.eligibleCount})
+            </div>
+            <div className="font-mono text-slate-700">
+              {report.paidApartmentNumbers.length
+                ? report.paidApartmentNumbers.join("، ")
+                : "لا يوجد"}
+            </div>
+          </div>
+          <div className="border border-slate-300 rounded-lg p-3 space-y-1.5">
+            <div className="font-bold">الشقق الممتنعة ({report.unpaidApartments.length})</div>
+            <div className="text-slate-700">
+              {report.unpaidApartments.length
+                ? report.unpaidApartments
+                    .map((a) => (hideNames ? `شقة ${a.number}` : `${a.number} (${a.name})`))
+                    .join("، ")
+                : "لا يوجد"}
+            </div>
+          </div>
+          <div className="border border-slate-300 rounded-lg p-3 space-y-1.5">
+            <div className="font-bold">الشقق المعفاة ({report.exemptApartments.length})</div>
+            <div className="text-slate-700">
+              {report.exemptApartments.length
+                ? report.exemptApartments
+                    .map((a) => (hideNames ? `شقة ${a.number}` : `${a.number} (${a.name})`))
+                    .join("، ")
+                : "لا يوجد"}
+            </div>
+          </div>
+          <div className="border border-slate-300 rounded-lg p-3 space-y-1.5">
+            <div className="font-bold">الشقق الشاغرة ({report.vacantApartments.length})</div>
+            <div className="text-slate-700">
+              {report.vacantApartments.length
+                ? report.vacantApartments.map((a) => `شقة ${a.number}`).join("، ")
+                : "لا يوجد"}
+            </div>
+          </div>
+        </div>
+
+        <p className="text-[11px] text-slate-600 border-t border-slate-300 pt-3">
+          تنويه قانوني: المساهمات تضامنية وطوعية لدعم النظافة والصيانة المشتركة (إنارة السلالم، مضخة الماء، الإنترفون، وقفل الباب المشترك) وليست رسماً إجبارياً.
+        </p>
+      </div>
+    );
+  }
+
+  if (payload.kind === "receipt") {
+    const { receipt, buildingName } = payload;
+    return (
+      <div className="print-only p-8 text-slate-900 bg-white space-y-4">
+        <div className="border-b pb-3 flex justify-between">
+          <div>
+            <h2 className="text-xl font-bold">{t.appName}</h2>
+            <div className="text-sm text-slate-600">
+              {buildingName} · {t.common.apartment} {receipt.apartmentNumber}
+            </div>
+          </div>
+          <div className="text-end font-mono text-sm">
+            <div>{receipt.receiptNo}</div>
+            <div>{formatMonthLabel(receipt.recordedMonth, lang)}</div>
+          </div>
+        </div>
+        <div className="text-lg font-bold font-mono">
+          {formatCurrency(receipt.totalAmount, lang)}
+        </div>
+      </div>
+    );
+  }
+
+  const { summary, buildingName, allBuildings } = payload;
+  return (
+    <div className="print-only p-8 text-slate-900 bg-white space-y-4">
+      <h2 className="text-xl font-bold">
+        {allBuildings ? "كشف إجمالي الحي" : `كشف ${buildingName}`} · {summary.month}
+      </h2>
+      <div className="grid grid-cols-2 gap-3 text-sm font-mono">
+        <div>الرصيد السابق: {formatCurrency(summary.previousBalance, lang)}</div>
+        <div>المساهمات: {formatCurrency(summary.totalSubscriptionsCollected, lang)}</div>
+        <div>المصاريف: {formatCurrency(summary.totalExpenses, lang)}</div>
+        <div>المتبقي: {formatCurrency(summary.remainingBalance, lang)}</div>
+      </div>
     </div>
   );
 };
