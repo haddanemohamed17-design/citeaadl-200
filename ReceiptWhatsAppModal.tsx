@@ -73,8 +73,9 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
     return formatMonthLabel(receipt.recordedMonth, lang);
   }, [receipt.fromMonth, receipt.toMonth, receipt.recordedMonth, lang]);
 
-  // حساب ملخص الصندوق للعمارة (إجمالي المساهمات، المصاريف، والرصيد الباقي)
   const fundSummary = useMemo(() => {
+    const openingBalance =
+      Number((building as BuildingData & { openingBalance?: number }).openingBalance) || 0;
     const receiptsList = Array.isArray(building.receipts) ? building.receipts : [];
     const expensesList = Array.isArray(building.expenses) ? building.expenses : [];
 
@@ -83,17 +84,22 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
       .reduce((sum, r) => sum + (Number(r.totalAmount) || 0), 0);
 
     const totalExpenses = expensesList
-      .filter((e) => (e as { status?: string; cancelledAt?: string }).status !== "cancelled" && !(e as { cancelledAt?: string }).cancelledAt)
+      .filter(
+        (e) =>
+          (e as { status?: string; cancelledAt?: string }).status !== "cancelled" &&
+          !(e as { cancelledAt?: string }).cancelledAt
+      )
       .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
 
-    const remainingBalance = totalContributions - totalExpenses;
+    const remainingBalance = openingBalance + totalContributions - totalExpenses;
 
     return {
+      openingBalance,
       totalContributions,
       totalExpenses,
       remainingBalance,
     };
-  }, [building.receipts, building.expenses]);
+  }, [building]);
 
   const messageText = useMemo(() => {
     const header =
@@ -109,6 +115,13 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
         : lang === "fr"
           ? "Résumé de transparence du fonds :"
           : "Shared Fund Transparency Summary:";
+
+    const openingLabel =
+      lang === "ar"
+        ? "المبلغ الافتتاحي"
+        : lang === "fr"
+          ? "Solde d'ouverture"
+          : "Opening Balance";
 
     const totalLabel =
       lang === "ar"
@@ -133,10 +146,10 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
 
     const legalDisclaimer =
       lang === "ar"
-        ? "تنويه قانوني: هذا المبلغ مساهمة تضامنية رمزية وطوعية بالكامل لدعم النظافة والصيانة المشتركة للعمارة، وليس رسماً إجبارياً أو التزاماً مالياً مفروضاً من جهة رسمية، ولا يترتب على عدم المساهمة أي غرامة أو إلزام."
+        ? "تنويه قانوني: هذا المبلغ مساهمة تضامنية رمزية وطوعية بالكامل لدعم النظافة والصيانة المشتركة للعمارة والمساهمة في تسديد الفواتير المرتبطة بالأجزاء المشتركة (إنارة سلالم العمارة، مضخة الماء، نظام الإنترفون، وقفل الباب المشترك)، وليس رسماً إجبارياً أو التزاماً مالياً مفروضاً من جهة رسمية، ولا يترتب على عدم المساهمة أي غرامة أو إلزام."
         : lang === "fr"
-          ? "Mention légale : Ce montant est une contribution solidaire symbolique et volontaire pour l'entretien de l'immeuble, et non une taxe obligatoire ou une créance officielle."
-          : "Legal notice: This is a voluntary symbolic solidarity contribution for building upkeep, not a mandatory fee or official levy.";
+          ? "Mention légale : Ce montant est une contribution solidaire symbolique et volontaire destinée à l'entretien courant de l'immeuble et au règlement des charges liées aux parties communes (éclairage des escaliers, pompe à eau, interphone et serrure de porte), et non une taxe obligatoire ou une créance officielle."
+          : "Legal notice: This is a voluntary symbolic solidarity contribution for building upkeep and settling shared-area charges (stairwell lighting, water pump, intercom, and door lock), not a mandatory fee or official levy.";
 
     const lines = [
       header,
@@ -147,6 +160,7 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
       `${lang === "ar" ? "المساهمة الطوعية" : "Contribution"}: ${formatCurrency(receipt.totalAmount, lang)}`,
       "----------------",
       summaryTitle,
+      `• ${openingLabel}: ${formatCurrency(fundSummary.openingBalance, lang)}`,
       `• ${totalLabel}: ${formatCurrency(fundSummary.totalContributions, lang)}`,
       `• ${expensesLabel}: ${formatCurrency(fundSummary.totalExpenses, lang)}`,
       `• ${balanceLabel}: ${formatCurrency(fundSummary.remainingBalance, lang)}`,
@@ -170,6 +184,7 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
     buildingName,
     residentName,
     periodText,
+    fundSummary.openingBalance,
     fundSummary.totalContributions,
     fundSummary.totalExpenses,
     fundSummary.remainingBalance,
@@ -267,7 +282,6 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
 
         {/* Body */}
         <div className="p-6 space-y-4 overflow-y-auto">
-          {/* Cancelled Banner */}
           {isCancelled && (
             <div className="rounded-xl bg-rose-50/90 border border-rose-200/80 px-4 py-3 text-xs text-rose-800 space-y-1">
               <div className="font-bold">
@@ -309,7 +323,15 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
           </div>
 
           {/* Fund Totals Preview */}
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="rounded-xl bg-sky-50/70 border border-sky-200/70 p-2.5">
+              <div className="text-[10px] font-medium text-sky-800">
+                {lang === "ar" ? "المبلغ الافتتاحي" : "Opening"}
+              </div>
+              <div className="text-xs font-bold font-mono tabular-nums text-sky-950 mt-0.5">
+                {formatCurrency(fundSummary.openingBalance, lang)}
+              </div>
+            </div>
             <div className="rounded-xl bg-emerald-50/70 border border-emerald-200/70 p-2.5">
               <div className="text-[10px] font-medium text-emerald-800">
                 {lang === "ar" ? "إجمالي المساهمات" : "Contributions"}
