@@ -17,7 +17,7 @@ import {
   PaymentMethod,
   ReceiptRecord,
 } from "./types";
-import { formatCurrency, getMonthLabel, getMonthsForYear } from "./months";
+import { formatCurrency, getMonthLabel } from "./months";
 import { computeApartmentArrears } from "./finance";
 
 interface ResidentsViewProps {
@@ -64,6 +64,14 @@ const STATUS_LABELS: Record<ApartmentStatus, string> = {
   vacant: "شغور مؤقت",
 };
 
+function buildMonthsForYear(year: string): string[] {
+  const safeYear = /^\d{4}$/.test(year) ? year : "2026";
+  return Array.from({ length: 12 }, (_, idx) => {
+    const mm = String(idx + 1).padStart(2, "0");
+    return `${safeYear}-${mm}`;
+  });
+}
+
 export const ResidentsView: React.FC<ResidentsViewProps> = ({
   t,
   lang,
@@ -95,7 +103,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
   const [note, setNote] = useState("");
 
   const months = useMemo(
-    () => getMonthsForYear(settings.activeMonth.slice(0, 4) || "2026"),
+    () => buildMonthsForYear(settings.activeMonth.slice(0, 4) || "2026"),
     [settings.activeMonth]
   );
 
@@ -154,9 +162,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
   const openPayModal = (apt: ApartmentRecord) => {
     const arrears = computeApartmentArrears(apt, settings.activeMonth, settings);
     const defaultMonths =
-      arrears.unpaidMonths.length > 0
-        ? [arrears.unpaidMonths[0]]
-        : [settings.activeMonth];
+      arrears.unpaidMonths.length > 0 ? [arrears.unpaidMonths[0]] : [settings.activeMonth];
     setPayApt(apt);
     setSelectedMonths(defaultMonths);
     setMethod("cash");
