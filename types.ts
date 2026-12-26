@@ -2,18 +2,18 @@ export type Lang = "ar" | "fr" | "en";
 
 export type BuildingId = 1 | 2 | 3 | 4 | 5;
 
-export type PaymentCategory = "arrears" | "current" | "advance";
-
-export type UserRole = "tech_coordinator" | "building_head" | "president";
-
 export type AccountId =
-  | "tech_coordinator"
   | "building_1"
   | "building_2"
   | "building_3"
   | "building_4"
   | "building_5"
-  | "president";
+  | "president"
+  | "tech_coordinator";
+
+export type UserRole = "building_head" | "president" | "tech_coordinator";
+
+export type ApartmentStatus = "active" | "exempt" | "vacant";
 
 export type NavTab =
   | "dashboard"
@@ -24,125 +24,114 @@ export type NavTab =
   | "statements"
   | "settings";
 
-export interface Apartment {
-  number: number; // 1..40
+export interface ApartmentRecord {
+  number: number;
   residentName: string;
-  phone: string; // Algerian phone e.g. 0550123456
-  floor?: string;
+  phone: string;
   notes?: string;
-  chipSuspendedOverride?: boolean;
+  status?: ApartmentStatus;
+  exemptReason?: string;
 }
 
 export interface PaymentAllocationItem {
   month: string; // YYYY-MM
   amount: number;
-  category: PaymentCategory;
+  category: "arrears" | "current" | "advance";
 }
 
 export interface ReceiptRecord {
   id: string;
-  receiptNo: string; // e.g. B1-202612-0001
+  receiptNo: string;
   buildingId: BuildingId;
   apartmentNumber: number;
-  residentName: string;
-  phone: string;
-  recordedMonth: string; // YYYY-MM when collected
+  recordedMonth: string; // YYYY-MM
   fromMonth: string; // YYYY-MM
   toMonth: string; // YYYY-MM
-  monthlyRate: number;
-  totalAmount: number;
   items: PaymentAllocationItem[];
-  paymentMethod: "cash" | "baridimob" | "transfer";
-  note: string;
-  createdAt: string; // ISO string (exact date & time)
+  totalAmount: number;
+  issuedAt: string; // ISO
   status: "active" | "cancelled";
   cancelledAt?: string;
   cancelReason?: string;
-  createdBy: string;
 }
+
+export type ExpenseCategory =
+  | "stair_lighting"
+  | "water_pump"
+  | "intercom"
+  | "door_lock"
+  | "cleaning"
+  | "maintenance"
+  | "other";
 
 export interface ExpenseRecord {
   id: string;
   buildingId: BuildingId;
   month: string; // YYYY-MM
-  date: string; // YYYY-MM-DD
-  category: "electricity" | "cleaning" | "elevator" | "plumbing" | "security" | "other";
-  description: string;
+  category: ExpenseCategory | string;
   amount: number;
-  beneficiary: string;
+  description: string;
+  date: string; // YYYY-MM-DD
   status: "active" | "cancelled";
-  createdAt: string;
-  createdBy: string;
+  cancelledAt?: string;
+  cancelReason?: string;
 }
 
 export interface MonthConfig {
-  month: string; // YYYY-MM
-  monthlyFee: number; // default 500 DZD
-  openingBalanceOverride?: number | null; // optional manual anchor
+  monthlyFee?: number;
+  openingBalanceOverride?: number | null;
 }
 
 export interface BuildingData {
   id: BuildingId;
   name: string;
-  baseOpeningBalance: number; // default 0 DZD
-  apartments: Apartment[]; // always 40 apartments
-  monthConfigs: Record<string, MonthConfig>;
+  baseOpeningBalance: number;
+  apartments: ApartmentRecord[];
   receipts: ReceiptRecord[];
   expenses: ExpenseRecord[];
+  monthConfigs: Record<string, MonthConfig>;
 }
 
 export interface GlobalSettings {
-  activeMonth: string; // YYYY-MM, default "2026-12"
-  defaultMonthlyFee: number; // default 500
-  defaultOpeningBalance: number; // default 0
-  autoOpenReceiptModal: boolean; // auto open receipt modal after recording payment
-  delinquencyStartMonth: string; // default "2027-01"
-  elevatorAlertThreshold: number; // default 3 consecutive unpaid months
-  showAllMonths: boolean; // show all months in residents payment matrix
+  activeMonth: string; // YYYY-MM
+  startMonth?: string; // YYYY-MM
+  defaultMonthlyFee: number;
+  defaultOpeningBalance: number;
+  autoOpenReceiptModal: boolean;
+  delinquencyStartMonth: string; // YYYY-MM
+  elevatorAlertThreshold: number;
+  showAllMonths: boolean;
   fundName: string;
   siteSubtitle: string;
 }
 
-export interface AuthAccount {
-  id: AccountId;
+export interface RoleAccountConfig {
+  accountId: AccountId;
   role: UserRole;
   assignedBuildingId?: BuildingId;
-  username: string;
+  email: string;
   passwordHash: string;
-  salt: string;
-  iterations: number;
   displayName: string;
-  updatedAt: string;
+  configured: boolean;
 }
 
-export type RoleAccountsMap = Record<AccountId, AuthAccount | null>;
-
-export interface RolePermissions {
-  canViewAllBuildings: boolean;
-  canEditResidents: boolean;
-  canRecordPayments: boolean;
-  canCancelReceipts: boolean;
-  canEditExpenses: boolean;
-  canEditSettings: boolean;
-  canManageUsers: boolean;
-  canRunMaintenance: boolean;
-}
-
-export interface RememberedCredentials {
-  enabled: boolean;
+export interface AuthSession {
+  uid?: string;
   accountId: AccountId;
-  username: string;
-  /** Encoded convenience payload saved strictly when user checks remember on device */
-  token: string;
+  role: UserRole;
+  assignedBuildingId?: BuildingId;
+  email: string;
+  displayName: string;
+  signedInAt: string;
 }
 
 export interface AppDatabase {
   version: number;
+  projectId?: string;
   lang: Lang;
   selectedBuildingId: BuildingId;
   settings: GlobalSettings;
   buildings: Record<BuildingId, BuildingData>;
-  lastBackupAt?: string;
   lastCloudSyncAt?: string;
 }
 
@@ -157,17 +146,20 @@ export interface BuildingMonthSummary {
   totalSubscriptionsCollected: number;
   totalExpenses: number;
   remainingBalance: number;
-  paidApartmentsCount: number; // out of 40
-  totalApartments: number; // 40
-  collectionRatePercent: number; // 0..100
-  expectedMonthlyTotal: number; // 40 * monthlyFee
+  paidApartmentsCount: number;
+  totalApartments: number;
+  eligibleApartmentsCount?: number;
+  exemptApartmentsCount?: number;
+  vacantApartmentsCount?: number;
+  collectionRatePercent: number;
+  expectedMonthlyTotal: number;
   expenseRatioPercent: number;
   activeReceiptsCount: number;
   cancelledReceiptsCount: number;
 }
 
 export interface ApartmentArrearsInfo {
-  apartment: Apartment;
+  apartment: ApartmentRecord;
   consecutiveUnpaidMonths: number;
   totalUnpaidMonths: number;
   unpaidMonthsList: string[];
@@ -189,4 +181,42 @@ export interface AnnualMonthRow {
   paidCount: number;
   totalApartments: number;
   collectionRate: number;
+}
+
+export type PeriodKind = "month" | "q1" | "q2" | "q3" | "q4" | "year";
+
+export type TrendDirection = "up" | "down" | "flat";
+
+export interface ExpenseCategoryBreakdownRow {
+  category: string;
+  amount: number;
+  shareOfExpensesPercent: number;
+  shareOfIncomePercent: number;
+}
+
+export interface PeriodReportSummary {
+  periodKind: PeriodKind;
+  periodKey: string;
+  label: string;
+  months: string[];
+  scopeLabel: string;
+  openingBalance: number;
+  totalSubscriptions: number;
+  totalExpenses: number;
+  netResult: number;
+  closingBalance: number;
+  previousPeriodNet: number;
+  trendDirection: TrendDirection;
+  trendDelta: number;
+  trendPercent: number;
+  eligibleCount: number;
+  paidCount: number;
+  exemptApartments: { number: number; name: string; reason?: string }[];
+  vacantApartments: { number: number; name: string }[];
+  unpaidApartments: { number: number; name: string }[];
+  paidApartmentNumbers: number[];
+  collectionRatePercent: number;
+  expenseRatioOfIncomePercent: number;
+  remainingShareOfTotalFundsPercent: number;
+  expensesByCategory: ExpenseCategoryBreakdownRow[];
 }
