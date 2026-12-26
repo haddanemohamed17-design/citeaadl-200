@@ -37,6 +37,31 @@ function normalizeWhatsAppPhone(raw: string): string {
   return digits;
 }
 
+function formatAdminReceiptNumber(
+  receipt: ReceiptRecord,
+  building: BuildingData
+): string {
+  if (receipt.receiptNumber && !receipt.receiptNumber.startsWith("rcp_")) {
+    return receipt.receiptNumber;
+  }
+
+  const year = (receipt.recordedMonth || receipt.fromMonth || "2026-12").slice(0, 4);
+  const receiptsList = Array.isArray(building.receipts) ? building.receipts : [];
+
+  const sortedByTime = [...receiptsList].sort((a, b) => {
+    const ta = Date.parse(a.issuedAt || "") || 0;
+    const tb = Date.parse(b.issuedAt || "") || 0;
+    if (ta !== tb) return ta - tb;
+    return String(a.id).localeCompare(String(b.id));
+  });
+
+  const idx = sortedByTime.findIndex((r) => r.id === receipt.id);
+  const seq = idx >= 0 ? idx + 1 : 1;
+  const padded = String(seq).padStart(4, "0");
+
+  return `B${building.id}-${year}-${padded}`;
+}
+
 export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
   t,
   lang,
@@ -52,6 +77,10 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
 }) => {
   const isCancelled = Boolean(receipt.cancelledAt || receipt.status === "cancelled");
   const buildingName = getBuildingDisplayName(building.id, lang);
+  const adminReceiptNumber = useMemo(
+    () => formatAdminReceiptNumber(receipt, building),
+    [receipt, building]
+  );
 
   const [phoneInput, setPhoneInput] = useState(residentPhone || "");
   const [cancelMode, setCancelMode] = useState(false);
@@ -74,8 +103,13 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
   }, [receipt.fromMonth, receipt.toMonth, receipt.recordedMonth, lang]);
 
   const fundSummary = useMemo(() => {
+    const rawBuilding = building as BuildingData & {
+      openingBalance?: number;
+      previousBalance?: number;
+    };
     const openingBalance =
-      Number((building as BuildingData & { openingBalance?: number }).openingBalance) || 0;
+      Number(rawBuilding.openingBalance ?? rawBuilding.previousBalance ?? 0) || 0;
+
     const receiptsList = Array.isArray(building.receipts) ? building.receipts : [];
     const expensesList = Array.isArray(building.expenses) ? building.expenses : [];
 
@@ -153,7 +187,7 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
 
     const lines = [
       header,
-      `${t.receipts?.number ?? "N°"}: ${receipt.receiptNumber || receipt.id}`,
+      `${t.receipts?.number ?? "N°"}: ${adminReceiptNumber}`,
       `${buildingName} · ${t.common.apartment} ${receipt.apartmentNumber}`,
       residentName ? `${t.residents.residentName}: ${residentName}` : "",
       `${lang === "ar" ? "الفترة" : "Period"}: ${periodText}`,
@@ -177,8 +211,7 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
   }, [
     lang,
     t,
-    receipt.receiptNumber,
-    receipt.id,
+    adminReceiptNumber,
     receipt.apartmentNumber,
     receipt.totalAmount,
     buildingName,
@@ -239,8 +272,8 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-base font-bold text-slate-900 truncate">
-                  {receipt.receiptNumber || receipt.id}
+                <h3 className="text-base font-bold font-mono text-slate-900 truncate">
+                  {adminReceiptNumber}
                 </h3>
                 <span
                   className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${
