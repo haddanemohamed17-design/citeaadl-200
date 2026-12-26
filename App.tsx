@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   Building2,
@@ -29,11 +29,20 @@ import { StatementsView } from "./StatementsView";
 import { useOnlineStatus } from "./usePWAInstall";
 import { TRANSLATIONS } from "./i18n";
 import { ACCOUNT_META, getBuildingDisplayName, useAppStore } from "./useAppStore";
-import { AccountId, BuildingData, BuildingId, Lang, NavTab, ReceiptRecord } from "./types";
+import {
+  AccountId,
+  BuildingData,
+  BuildingId,
+  Lang,
+  NavTab,
+  PeriodKind,
+  ReceiptRecord,
+} from "./types";
 import {
   BUILDING_IDS,
   computeBuildingArrears,
   computeBuildingMonthSummary,
+  computePeriodReport,
   computeTotalsSummary,
 } from "./finance";
 import {
@@ -56,10 +65,7 @@ type StoreWithSyncHelpers = ReturnType<typeof useAppStore> & {
     buildingId: BuildingId,
     remoteData: Partial<BuildingData>
   ) => void;
-  updateBuildingOpeningBalance?: (
-    buildingId: BuildingId,
-    openingBalance: number
-  ) => Promise<void> | void;
+  updateBuildingOpeningBalance?: (buildingId: BuildingId, openingBalance: number) => void;
 };
 
 export default function App() {
@@ -86,11 +92,6 @@ export default function App() {
   const [printPayload, setPrintPayload] = useState<PrintPayload>(null);
   const [toast, setToast] = useState<string>("");
 
-  // حماية مؤقتة لمنع snapshot قديم من مسح المبلغ الافتتاحي فور حفظه
-  const localOpeningBalanceGuardRef = useRef<
-    Partial<Record<BuildingId, { value: number; expiresAt: number }>>
-  >({});
-
   const showToast = useCallback((msg: string) => {
     setToast(msg);
   }, []);
@@ -103,6 +104,11 @@ export default function App() {
 
   const activeBuilding = db.buildings[db.selectedBuildingId];
   const activeMonth = db.settings.activeMonth;
+
+  const buildingsList = useMemo(
+    () => BUILDING_IDS.map((id) => db.buildings[id]).filter(Boolean),
+    [db.buildings]
+  );
 
   const summaries = useMemo(
     () =>
@@ -147,23 +153,7 @@ export default function App() {
 
     const applyRemote = store.applyRemoteBuildingSnapshot;
     const unsubscribe = subscribeAllBuildingsRealtime(BUILDING_IDS, (buildingId, remoteData) => {
-      const guard = localOpeningBalanceGuardRef.current[buildingId];
-      let mergedRemote: Partial<BuildingData> = remoteData;
-
-      if (guard) {
-        const now = Date.now();
-        const remoteOpening = Number(remoteData?.openingBalance);
-        if (remoteOpening === guard.value || now > guard.expiresAt) {
-          delete localOpeningBalanceGuardRef.current[buildingId];
-        } else {
-          mergedRemote = {
-            ...remoteData,
-            openingBalance: guard.value,
-          };
-        }
-      }
-
-      applyRemote(buildingId, mergedRemote);
+      applyRemote(buildingId, remoteData);
     });
 
     return () => unsubscribe();
@@ -209,7 +199,6 @@ export default function App() {
   const handleSaveOpeningBalances = useCallback(
     async (balances: Record<string, number>) => {
       let updatedAny = false;
-
       for (const id of BUILDING_IDS) {
         const key = String(id);
         if (!(key in balances)) continue;
@@ -223,31 +212,21 @@ export default function App() {
         if (!Number.isFinite(val)) continue;
 
         if (store.updateBuildingOpeningBalance) {
-          await Promise.resolve(store.updateBuildingOpeningBalance(id, val));
-          localOpeningBalanceGuardRef.current[id] = {
-            value: val,
-            expiresAt: Date.now() + 15000,
-          };
+          store.updateBuildingOpeningBalance(id, val);
           updatedAny = true;
         }
       }
 
-      if (!updatedAny) {
-        throw new Error("لا توجد صلاحية أو لم يتم تحديث أي عمارة");
-      }
-
-      if (isOnline && store.triggerCloudSync) {
-        await Promise.resolve(store.triggerCloudSync());
-      }
+      if (!updatedAny) return;
     },
-    [authAccount?.role, assignedBuildingId, isOnline, store]
+    [authAccount?.role, assignedBuildingId, store]
   );
 
   const triggerPrint = useCallback((payload: PrintPayload) => {
     setPrintPayload(payload);
     window.setTimeout(() => {
       window.print();
-    }, 80);
+    }, 100);
   }, []);
 
   const handlePrintReceipt = useCallback(
@@ -287,6 +266,33 @@ export default function App() {
       });
     },
     [totals, activeBuilding, activeMonth, db.settings, db.buildings, lang, triggerPrint]
+  );
+
+  const handlePrintNoticeboard = useCallback(
+    ({
+      scopeBuildingId,
+      periodKind,
+      hideNames,
+    }: {
+      scopeBuildingId: BuildingId | "all";
+      periodKind: PeriodKind;
+      hideNames: boolean;
+    }) => {
+      const report = computePeriodReport(
+        buildingsList,
+        scopeBuildingId,
+        periodKind,
+        activeMonth,
+        db.settings
+      );
+      triggerPrint({
+        kind: "noticeboard",
+        report,
+        hideNames,
+        fundName: db.settings.fundName || t.appName,
+      });
+    },
+    [buildingsList, activeMonth, db.settings, t.appName, triggerPrint]
   );
 
   const handleReceiptIssued = useCallback(
@@ -604,6 +610,7 @@ export default function App() {
                 settings={db.settings}
                 queueCount={queueCount}
                 onPrintStatement={handlePrintStatement}
+                onPrintNoticeboard={handlePrintNoticeboard}
                 onExportBackup={store.exportBackupJson}
                 onImportBackup={store.importBackupJson}
                 onSyncBackup={store.triggerCloudSync}
@@ -729,76 +736,4 @@ export default function App() {
 
         {/* Mobile Bottom Navigation Bar */}
         <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-[#dde2e8] grid grid-cols-5 pb-safe">
-          {mobileTabs.map((tabId) => {
-            const item = navItems.find((n) => n.id === tabId)!;
-            const Icon = item.icon;
-            const active = activeTab === tabId;
-            return (
-              <button
-                key={tabId}
-                type="button"
-                onClick={() => handleNavigate(tabId)}
-                className={`h-14 flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${
-                  active ? "text-[#0f2942]" : "text-[#6b7280]"
-                }`}
-              >
-                <Icon className="w-5 h-5" />
-                <span className="truncate max-w-[68px]">{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
-
-        {/* Modals */}
-        {showChangePassword && (
-          <ChangePasswordModal
-            t={t}
-            onClose={() => setShowChangePassword(false)}
-            onChangePassword={(cur, next) => store.changePassword(cur, next, selectedAccountId)}
-            onSuccessToast={showToast}
-          />
-        )}
-
-        {activeReceiptModal && (
-          <ReceiptWhatsAppModal
-            t={t}
-            lang={lang}
-            receipt={activeReceiptModal}
-            building={modalBuilding}
-            residentName={modalApartment?.residentName}
-            residentPhone={modalApartment?.phone}
-            canCancel={permissions.canCancelReceipts}
-            onClose={() => setActiveReceiptModal(null)}
-            onPrintReceipt={handlePrintReceipt}
-            onCancelReceipt={(id, reason) => {
-              if (!permissions.canCancelReceipts) return;
-              store.cancelReceipt(activeReceiptModal.buildingId, id, reason);
-              showToast(t.receipts.statusCancelled);
-            }}
-            onToast={showToast}
-          />
-        )}
-
-        {!isOnline && (
-          <div className="fixed bottom-16 lg:bottom-4 start-4 z-40 rounded-lg bg-[#b45309] text-white px-3.5 py-2 text-xs font-medium shadow-lg inline-flex items-center gap-2">
-            <WifiOff className="w-3.5 h-3.5" />
-            <span>{t.settings.offlineBanner}</span>
-            {queueCount > 0 && (
-              <span className="font-mono tabular-nums bg-black/20 px-1.5 py-0.5 rounded">
-                {queueCount}
-              </span>
-            )}
-          </div>
-        )}
-
-        {toast && (
-          <div className="fixed top-16 end-4 z-50 rounded-lg bg-[#0f2942] text-white px-4 py-2.5 text-xs font-semibold shadow-lg">
-            {toast}
-          </div>
-        )}
-      </div>
-
-      <PrintDocument t={t} lang={lang} payload={printPayload} />
-    </>
-  );
-}
+          {mobile
