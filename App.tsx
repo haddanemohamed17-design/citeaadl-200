@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Building2,
@@ -56,7 +56,10 @@ type StoreWithSyncHelpers = ReturnType<typeof useAppStore> & {
     buildingId: BuildingId,
     remoteData: Partial<BuildingData>
   ) => void;
-  updateBuildingOpeningBalance?: (buildingId: BuildingId, openingBalance: number) => void;
+  updateBuildingOpeningBalance?: (
+    buildingId: BuildingId,
+    openingBalance: number
+  ) => Promise<void> | void;
 };
 
 export default function App() {
@@ -82,6 +85,11 @@ export default function App() {
   const [preselectedApt, setPreselectedApt] = useState<number | null>(null);
   const [printPayload, setPrintPayload] = useState<PrintPayload>(null);
   const [toast, setToast] = useState<string>("");
+
+  // حماية مؤقتة لمنع snapshot قديم من مسح المبلغ الافتتاحي فور حفظه
+  const localOpeningBalanceGuardRef = useRef<
+    Partial<Record<BuildingId, { value: number; expiresAt: number }>>
+  >({});
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -139,7 +147,23 @@ export default function App() {
 
     const applyRemote = store.applyRemoteBuildingSnapshot;
     const unsubscribe = subscribeAllBuildingsRealtime(BUILDING_IDS, (buildingId, remoteData) => {
-      applyRemote(buildingId, remoteData);
+      const guard = localOpeningBalanceGuardRef.current[buildingId];
+      let mergedRemote: Partial<BuildingData> = remoteData;
+
+      if (guard) {
+        const now = Date.now();
+        const remoteOpening = Number(remoteData?.openingBalance);
+        if (remoteOpening === guard.value || now > guard.expiresAt) {
+          delete localOpeningBalanceGuardRef.current[buildingId];
+        } else {
+          mergedRemote = {
+            ...remoteData,
+            openingBalance: guard.value,
+          };
+        }
+      }
+
+      applyRemote(buildingId, mergedRemote);
     });
 
     return () => unsubscribe();
@@ -185,6 +209,7 @@ export default function App() {
   const handleSaveOpeningBalances = useCallback(
     async (balances: Record<string, number>) => {
       let updatedAny = false;
+
       for (const id of BUILDING_IDS) {
         const key = String(id);
         if (!(key in balances)) continue;
@@ -198,14 +223,24 @@ export default function App() {
         if (!Number.isFinite(val)) continue;
 
         if (store.updateBuildingOpeningBalance) {
-          store.updateBuildingOpeningBalance(id, val);
+          await Promise.resolve(store.updateBuildingOpeningBalance(id, val));
+          localOpeningBalanceGuardRef.current[id] = {
+            value: val,
+            expiresAt: Date.now() + 15000,
+          };
           updatedAny = true;
         }
       }
 
-      if (!updatedAny) return;
+      if (!updatedAny) {
+        throw new Error("لا توجد صلاحية أو لم يتم تحديث أي عمارة");
+      }
+
+      if (isOnline && store.triggerCloudSync) {
+        await Promise.resolve(store.triggerCloudSync());
+      }
     },
-    [authAccount?.role, assignedBuildingId, store]
+    [authAccount?.role, assignedBuildingId, isOnline, store]
   );
 
   const triggerPrint = useCallback((payload: PrintPayload) => {
