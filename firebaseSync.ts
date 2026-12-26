@@ -1,4 +1,4 @@
-import { FirebaseOptions, getApp, getApps, initializeApp } from "firebase/app";
+import { FirebaseOptions, getApps, initializeApp } from "firebase/app";
 import { getAuth, signInWithEmailAndPassword } from "firebase/auth";
 import {
   addDoc,
@@ -149,10 +149,15 @@ export async function pushBuildingToFirestore(
   updatedByUid?: string
 ): Promise<void> {
   const db = getSyncDb();
+  const safeBaseOpeningBalance = Number.isFinite(Number(building.baseOpeningBalance))
+    ? Number(building.baseOpeningBalance)
+    : 0;
+
   await setDoc(
     doc(db, "buildings", String(buildingId)),
     {
       ...building,
+      baseOpeningBalance: safeBaseOpeningBalance,
       updatedByUid: updatedByUid || null,
       remoteUpdatedAt: serverTimestamp(),
     },
@@ -169,8 +174,22 @@ export function subscribeAllBuildingsRealtime(
     onSnapshot(doc(db, "buildings", String(id)), (snap) => {
       if (!snap.exists()) return;
       if (snap.metadata.hasPendingWrites) return;
-      const raw = snap.data() as Partial<BuildingData> & { remoteUpdatedAt?: unknown };
-      const { remoteUpdatedAt: _ignored, ...clean } = raw;
+      const raw = snap.data() as Partial<BuildingData> & {
+        remoteUpdatedAt?: unknown;
+        openingBalance?: unknown;
+      };
+      const { remoteUpdatedAt: _ignored, openingBalance: _legacyOpening, ...clean } = raw;
+
+      const parsedBase = Number(raw.baseOpeningBalance);
+      const parsedLegacy = Number(raw.openingBalance);
+      if (Number.isFinite(parsedBase)) {
+        clean.baseOpeningBalance = parsedBase;
+      } else if (Number.isFinite(parsedLegacy)) {
+        clean.baseOpeningBalance = parsedLegacy;
+      } else {
+        delete clean.baseOpeningBalance;
+      }
+
       onRemoteBuilding(id, clean);
     })
   );
