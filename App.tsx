@@ -736,4 +736,77 @@ export default function App() {
 
         {/* Mobile Bottom Navigation Bar */}
         <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-[#dde2e8] grid grid-cols-5 pb-safe">
-          {mobile
+          {mobileTabs.map((tabId) => {
+            const item = navItems.find((n) => n.id === tabId)!;
+            const Icon = item.icon;
+            const active = activeTab === tabId;
+            return (
+              <button
+                key={tabId}
+                type="button"
+                onClick={() => handleNavigate(tabId)}
+                className={`h-14 flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${
+                  active ? "text-[#0f2942]" : "text-[#6b7280]"
+                }`}
+              >
+                <Icon className="w-5 h-5" />
+                <span className="truncate max-w-[68px]">{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Modals */}
+        {showChangePassword && (
+          <ChangePasswordModal
+            t={t}
+            onClose={() => setShowChangePassword(false)}
+            onChangePassword={(cur, next) => store.changePassword(cur, next, selectedAccountId)}
+            onSuccessToast={showToast}
+          />
+        )}
+
+        {activeReceiptModal && (
+          <ReceiptWhatsAppModal
+            t={t}
+            lang={lang}
+            receipt={activeReceiptModal}
+            building={modalBuilding}
+            settings={db.settings}
+            residentName={modalApartment?.residentName}
+            residentPhone={modalApartment?.phone}
+            canCancel={permissions.canCancelReceipts}
+            onClose={() => setActiveReceiptModal(null)}
+            onPrintReceipt={handlePrintReceipt}
+            onCancelReceipt={(id, reason) => {
+              if (!permissions.canCancelReceipts) return;
+              store.cancelReceipt(activeReceiptModal.buildingId, id, reason);
+              showToast(t.receipts.statusCancelled);
+            }}
+            onToast={showToast}
+          />
+        )}
+
+        {!isOnline && (
+          <div className="fixed bottom-16 lg:bottom-4 start-4 z-40 rounded-lg bg-[#b45309] text-white px-3.5 py-2 text-xs font-medium shadow-lg inline-flex items-center gap-2">
+            <WifiOff className="w-3.5 h-3.5" />
+            <span>{t.settings.offlineBanner}</span>
+            {queueCount > 0 && (
+              <span className="font-mono tabular-nums bg-black/20 px-1.5 py-0.5 rounded">
+                {queueCount}
+              </span>
+            )}
+          </div>
+        )}
+
+        {toast && (
+          <div className="fixed top-16 end-4 z-50 rounded-lg bg-[#0f2942] text-white px-4 py-2.5 text-xs font-semibold shadow-lg">
+            {toast}
+          </div>
+        )}
+      </div>
+
+      <PrintDocument t={t} lang={lang} payload={printPayload} />
+    </>
+  );
+}
