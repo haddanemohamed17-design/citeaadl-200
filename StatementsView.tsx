@@ -3,19 +3,23 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   Building2,
+  Check,
   Copy,
   Download,
   ExternalLink,
   EyeOff,
   FileSpreadsheet,
+  Filter,
   MessageCircle,
   Minus,
   Printer,
   RefreshCw,
+  ShieldCheck,
   Upload,
+  X,
 } from "lucide-react";
 import { Dictionary } from "./i18n";
-import { AppDatabase, BuildingData, GlobalSettings, Lang, PeriodKind } from "./types";
+import { AppDatabase, BuildingData, BuildingId, GlobalSettings, Lang, PeriodKind } from "./types";
 import { formatCurrency } from "./months";
 import {
   BUILDING_IDS,
@@ -42,7 +46,7 @@ interface StatementsViewProps {
   onToast: (msg: string) => void;
 }
 
-type BuildingId = 1 | 2 | 3 | 4 | 5;
+type ApartmentFilterTab = "all" | "paid" | "unpaid" | "exempt" | "vacant";
 
 const PERIOD_OPTIONS: { id: PeriodKind; label: string }[] = [
   { id: "month", label: "الحصيلة الشهرية" },
@@ -69,7 +73,9 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
 }) => {
   const [periodKind, setPeriodKind] = useState<PeriodKind>("month");
   const [scope, setScope] = useState<"building" | "all">("building");
-  const [hideNamesForPrint, setHideNamesForPrint] = useState(true);
+  const [hideNames, setHideNames] = useState(true);
+  const [apartmentFilter, setApartmentFilter] = useState<ApartmentFilterTab>("all");
+  const [showPrintPreview, setShowPrintPreview] = useState(false);
   const [syncing, setSyncing] = useState(false);
 
   const buildingsList = useMemo(
@@ -101,15 +107,18 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
     [buildingsList, periodKind, activeMonth, settings]
   );
 
+  const formatAptLabel = (num: number, name: string) =>
+    hideNames ? `شقة ${num}` : `${num} (${name})`;
+
   const whatsappMonthlyMessage = useMemo(() => {
     const paidList = report.paidApartmentNumbers.length
-      ? report.paidApartmentNumbers.join("، ")
+      ? report.paidApartmentNumbers.map((n) => `شقة ${n}`).join("، ")
       : "لا يوجد";
     const unpaidList = report.unpaidApartments.length
-      ? report.unpaidApartments.map((a) => `${a.number} (${a.name})`).join("، ")
+      ? report.unpaidApartments.map((a) => formatAptLabel(a.number, a.name)).join("، ")
       : "لا يوجد";
     const exemptList = report.exemptApartments.length
-      ? report.exemptApartments.map((a) => `${a.number} (${a.name})`).join("، ")
+      ? report.exemptApartments.map((a) => formatAptLabel(a.number, a.name)).join("، ")
       : "لا يوجد";
     const vacantList = report.vacantApartments.length
       ? report.vacantApartments.map((a) => `شقة ${a.number}`).join("، ")
@@ -136,6 +145,7 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
       `📊 تقرير نهاية الفترة — ${report.scopeLabel}`,
       `الفترة: ${report.label}`,
       `مؤشر الخزينة: ${trendLine}`,
+      hideNames ? "🔒 وضع الخصوصية: الأسماء مخفية" : "👥 عرض الأسماء مفعّل",
       "------------------------",
       `✅ الشقق المساهمة (${report.paidCount}/${report.eligibleCount} · ${report.collectionRatePercent}%): ${paidList}`,
       `⚠️ الشقق الممتنعة (${report.unpaidApartments.length}): ${unpaidList}`,
@@ -148,7 +158,7 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
       expenseLines,
       `• الباقي في الخزينة: ${formatCurrency(report.closingBalance, "ar")} (${report.remainingShareOfTotalFundsPercent}% من إجمالي السيولة)`,
     ].join("\n");
-  }, [report]);
+  }, [report, hideNames]);
 
   const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(whatsappMonthlyMessage)}`;
 
@@ -193,17 +203,32 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
     }
   };
 
-  const handlePrintBoard = () => {
+  const triggerNativePrint = () => {
     if (onPrintNoticeboard) {
       onPrintNoticeboard({
         scopeBuildingId,
         periodKind,
-        hideNames: hideNamesForPrint,
+        hideNames,
       });
-      return;
+    } else {
+      onPrintStatement(scope === "all");
     }
-    onPrintStatement(scope === "all");
+    window.setTimeout(() => {
+      try {
+        window.print();
+      } catch {
+        onToast("تعذر فتح نافذة الطباعة مباشرة؛ استخدم معاينة الطباعة.");
+      }
+    }, 150);
   };
+
+  const filterChips: { id: ApartmentFilterTab; label: string; count: number }[] = [
+    { id: "all", label: "الكل", count: report.eligibleCount + report.exemptApartments.length + report.vacantApartments.length },
+    { id: "paid", label: "المساهمة", count: report.paidApartmentNumbers.length },
+    { id: "unpaid", label: "الممتنعة", count: report.unpaidApartments.length },
+    { id: "exempt", label: "المعفاة (عزل)", count: report.exemptApartments.length },
+    { id: "vacant", label: "الشاغرة", count: report.vacantApartments.length },
+  ];
 
   return (
     <div className="space-y-6">
@@ -259,7 +284,7 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
           ))}
         </div>
 
-        {/* Trend & Print Board */}
+        {/* Trend, Privacy & Print/Preview */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
           <div className="inline-flex items-center gap-2 text-xs font-semibold px-3 py-1.5 rounded-full bg-slate-100">
             {report.trendDirection === "up" && (
@@ -287,26 +312,132 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={hideNamesForPrint}
-                onChange={(e) => setHideNamesForPrint(e.target.checked)}
-                className="rounded border-slate-300"
-              />
+            <button
+              type="button"
+              onClick={() => setHideNames((prev) => !prev)}
+              className={`h-9 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 ${
+                hideNames
+                  ? "border-amber-300 bg-amber-50 text-amber-900"
+                  : "border-slate-200 bg-white text-slate-700"
+              }`}
+            >
               <EyeOff className="w-3.5 h-3.5" />
-              <span>إخفاء الأسماء في ملصق المدخل</span>
-            </label>
+              <span>{hideNames ? "إخفاء الأسماء مفعّل (واتساب وملصق)" : "إظهار الأسماء"}</span>
+            </button>
 
             <button
               type="button"
-              onClick={handlePrintBoard}
+              onClick={() => setShowPrintPreview(true)}
+              className="h-9 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-900 text-xs font-semibold inline-flex items-center gap-1.5"
+            >
+              <span>Aperçu / معاينة</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={triggerNativePrint}
               className="h-9 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5"
             >
               <Printer className="w-3.5 h-3.5" />
               <span>طباعة ملصق المدخل</span>
             </button>
           </div>
+        </div>
+      </div>
+
+      {/* Apartment Isolation Chips (Exempt / Vacant / Unpaid / Paid) */}
+      <div className="bg-white border border-slate-200/80 rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+            <Filter className="w-4 h-4 text-indigo-600" />
+            <span>عزل وتصفية الشقق حسب الحالة</span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {filterChips.map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={() => setApartmentFilter(chip.id)}
+                className={`h-8 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                  apartmentFilter === chip.id
+                    ? "bg-slate-900 text-white"
+                    : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                }`}
+              >
+                <span>{chip.label}</span>
+                <span className="font-mono opacity-80">({chip.count})</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+          {(apartmentFilter === "all" || apartmentFilter === "exempt") && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 space-y-1.5">
+              <div className="font-bold text-emerald-900 flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4" />
+                <span>الشقق المعفاة ({report.exemptApartments.length})</span>
+              </div>
+              {report.exemptApartments.length === 0 ? (
+                <div className="text-emerald-800/70">لا توجد شقق معفاة في هذا النطاق.</div>
+              ) : (
+                <ul className="space-y-1 text-emerald-950">
+                  {report.exemptApartments.map((a) => (
+                    <li key={a.number} className="flex items-center justify-between gap-2">
+                      <span>{formatAptLabel(a.number, a.name)}</span>
+                      {a.reason && (
+                        <span className="text-[11px] bg-white/80 px-2 py-0.5 rounded border border-emerald-200">
+                          {a.reason}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          {(apartmentFilter === "all" || apartmentFilter === "vacant") && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-1.5">
+              <div className="font-bold text-slate-800">
+                الشقق الشاغرة ({report.vacantApartments.length})
+              </div>
+              <div className="text-slate-700 font-mono">
+                {report.vacantApartments.length
+                  ? report.vacantApartments.map((a) => `شقة ${a.number}`).join("، ")
+                  : "لا يوجد"}
+              </div>
+            </div>
+          )}
+
+          {(apartmentFilter === "all" || apartmentFilter === "unpaid") && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-3.5 space-y-1.5">
+              <div className="font-bold text-amber-900">
+                الشقق الممتنعة ({report.unpaidApartments.length})
+              </div>
+              <div className="text-amber-950">
+                {report.unpaidApartments.length
+                  ? report.unpaidApartments
+                      .map((a) => formatAptLabel(a.number, a.name))
+                      .join("، ")
+                  : "لا يوجد"}
+              </div>
+            </div>
+          )}
+
+          {(apartmentFilter === "all" || apartmentFilter === "paid") && (
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3.5 space-y-1.5">
+              <div className="font-bold text-indigo-900 flex items-center gap-1.5">
+                <Check className="w-4 h-4" />
+                <span>الشقق المساهمة ({report.paidApartmentNumbers.length})</span>
+              </div>
+              <div className="text-indigo-950 font-mono">
+                {report.paidApartmentNumbers.length
+                  ? report.paidApartmentNumbers.map((n) => `شقة ${n}`).join("، ")
+                  : "لا يوجد"}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -457,6 +588,114 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Aperçu / Print Preview Modal */}
+      {showPrintPreview && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+          <div className="bg-white rounded-2xl border border-slate-200 w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
+              <div className="text-sm font-bold text-slate-900">
+                Aperçu — ملصق مدخل العمارة ({report.scopeLabel})
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={triggerNativePrint}
+                  className="h-9 px-4 rounded-xl bg-slate-900 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>طباعة الآن</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowPrintPreview(false)}
+                  className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
+                  aria-label="إغلاق المعاينة"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-6 overflow-y-auto space-y-5 bg-slate-100/70">
+              <div className="bg-white border border-slate-300 rounded-xl p-6 space-y-5">
+                <div className="border-b-2 border-slate-900 pb-3 flex items-start justify-between gap-4">
+                  <div>
+                    <div className="text-xs font-bold text-slate-600">
+                      {settings.fundName || t.appName}
+                    </div>
+                    <h2 className="text-xl font-extrabold text-slate-900 mt-1">
+                      لوحة إعلانات الصندوق — {report.scopeLabel}
+                    </h2>
+                    <div className="text-xs text-slate-600 mt-1">
+                      {report.label} · {report.periodKey}
+                    </div>
+                  </div>
+                  <div className="text-xs font-semibold text-slate-800 bg-slate-100 px-3 py-1.5 rounded-lg">
+                    {report.trendDirection === "up"
+                      ? `تحسّن +${report.trendPercent}%`
+                      : report.trendDirection === "down"
+                        ? `تراجع ${report.trendPercent}%`
+                        : "مستقر"}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                  <div className="border border-slate-200 rounded-lg p-3">
+                    <div className="text-slate-500">الرصيد السابق</div>
+                    <div className="font-bold font-mono mt-1">
+                      {formatCurrency(report.openingBalance, lang)}
+                    </div>
+                  </div>
+                  <div className="border border-slate-200 rounded-lg p-3">
+                    <div className="text-slate-500">إجمالي المساهمات</div>
+                    <div className="font-bold font-mono text-emerald-700 mt-1">
+                      {formatCurrency(report.totalSubscriptions, lang)}
+                    </div>
+                  </div>
+                  <div className="border border-slate-200 rounded-lg p-3">
+                    <div className="text-slate-500">المصاريف</div>
+                    <div className="font-bold font-mono text-amber-700 mt-1">
+                      {formatCurrency(report.totalExpenses, lang)}
+                    </div>
+                  </div>
+                  <div className="border border-slate-900 bg-slate-50 rounded-lg p-3">
+                    <div className="text-slate-600">الباقي في الخزينة</div>
+                    <div className="font-extrabold font-mono mt-1">
+                      {formatCurrency(report.closingBalance, lang)}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div className="border border-slate-200 rounded-lg p-3">
+                    <div className="font-bold mb-1">
+                      الشقق المساهمة ({report.paidCount}/{report.eligibleCount})
+                    </div>
+                    <div className="font-mono text-slate-700">
+                      {report.paidApartmentNumbers.length
+                        ? report.paidApartmentNumbers.join("، ")
+                        : "لا يوجد"}
+                    </div>
+                  </div>
+                  <div className="border border-slate-200 rounded-lg p-3">
+                    <div className="font-bold mb-1">
+                      الشقق المعفاة ({report.exemptApartments.length})
+                    </div>
+                    <div className="text-slate-700">
+                      {report.exemptApartments.length
+                        ? report.exemptApartments
+                            .map((a) => formatAptLabel(a.number, a.name))
+                            .join("، ")
+                        : "لا يوجد"}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
