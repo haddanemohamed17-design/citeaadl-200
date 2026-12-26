@@ -29,7 +29,7 @@ import { StatementsView } from "./StatementsView";
 import { useOnlineStatus } from "./usePWAInstall";
 import { TRANSLATIONS } from "./i18n";
 import { ACCOUNT_META, getBuildingDisplayName, useAppStore } from "./useAppStore";
-import { AccountId, BuildingId, BuildingRecord, Lang, NavTab, ReceiptRecord } from "./types";
+import { AccountId, BuildingData, BuildingId, Lang, NavTab, ReceiptRecord } from "./types";
 import {
   BUILDING_IDS,
   computeBuildingArrears,
@@ -54,7 +54,7 @@ type StoreWithSyncHelpers = ReturnType<typeof useAppStore> & {
   }) => void;
   applyRemoteBuildingSnapshot?: (
     buildingId: BuildingId,
-    remoteData: Partial<BuildingRecord>
+    remoteData: Partial<BuildingData>
   ) => void;
   updateBuildingOpeningBalance?: (buildingId: BuildingId, openingBalance: number) => void;
 };
@@ -179,27 +179,33 @@ export default function App() {
     await requestInternalPasswordReset(email);
   }, []);
 
+  const isBuildingHead = authAccount?.role === "building_head";
+  const assignedBuildingId = authAccount?.assignedBuildingId;
+
   const handleSaveOpeningBalances = useCallback(
     async (balances: Record<string, number>) => {
+      let updatedAny = false;
       for (const id of BUILDING_IDS) {
         const key = String(id);
         if (!(key in balances)) continue;
-        const val = Number(balances[key]) || 0;
+
+        const canEditThisBuilding =
+          authAccount?.role === "tech_coordinator" ||
+          (authAccount?.role === "building_head" && assignedBuildingId === id);
+        if (!canEditThisBuilding) continue;
+
+        const val = Number(balances[key]);
+        if (!Number.isFinite(val)) continue;
 
         if (store.updateBuildingOpeningBalance) {
           store.updateBuildingOpeningBalance(id, val);
-        } else if (store.applyRemoteBuildingSnapshot) {
-          store.applyRemoteBuildingSnapshot(id, {
-            openingBalance: val,
-          } as Partial<BuildingRecord>);
+          updatedAny = true;
         }
       }
 
-      if (isOnline && store.triggerCloudSync) {
-        await store.triggerCloudSync();
-      }
+      if (!updatedAny) return;
     },
-    [store, isOnline]
+    [authAccount?.role, assignedBuildingId, store]
   );
 
   const triggerPrint = useCallback((payload: PrintPayload) => {
@@ -293,8 +299,6 @@ export default function App() {
     );
   }
 
-  const isBuildingHead = authAccount?.role === "building_head";
-  const assignedBuildingId = authAccount?.assignedBuildingId;
   const activeAccountLabel =
     authAccount?.displayName ||
     (lang === "fr"
@@ -581,6 +585,8 @@ export default function App() {
                 queueCount={queueCount}
                 canEditSettings={permissions.canEditSettings}
                 canSync={isOnline}
+                currentRole={authAccount?.role}
+                assignedBuildingId={assignedBuildingId}
                 onChangeLang={store.setLang}
                 onSaveSettings={store.updateSettings}
                 onSaveOpeningBalances={handleSaveOpeningBalances}
