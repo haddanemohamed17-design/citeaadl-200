@@ -73,13 +73,70 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
     return formatMonthLabel(receipt.recordedMonth, lang);
   }, [receipt.fromMonth, receipt.toMonth, receipt.recordedMonth, lang]);
 
+  // حساب ملخص الصندوق للعمارة (إجمالي المساهمات، المصاريف، والرصيد الباقي)
+  const fundSummary = useMemo(() => {
+    const receiptsList = Array.isArray(building.receipts) ? building.receipts : [];
+    const expensesList = Array.isArray(building.expenses) ? building.expenses : [];
+
+    const totalContributions = receiptsList
+      .filter((r) => r.status !== "cancelled" && !r.cancelledAt)
+      .reduce((sum, r) => sum + (Number(r.totalAmount) || 0), 0);
+
+    const totalExpenses = expensesList
+      .filter((e) => (e as { status?: string; cancelledAt?: string }).status !== "cancelled" && !(e as { cancelledAt?: string }).cancelledAt)
+      .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+
+    const remainingBalance = totalContributions - totalExpenses;
+
+    return {
+      totalContributions,
+      totalExpenses,
+      remainingBalance,
+    };
+  }, [building.receipts, building.expenses]);
+
   const messageText = useMemo(() => {
     const header =
       lang === "ar"
-        ? `وصل دفع — ${t.appName}`
+        ? `إشعار استلام مساهمة تضامنية طوعية — ${t.appName}`
         : lang === "fr"
-          ? `Reçu de paiement — ${t.appName}`
-          : `Payment Receipt — ${t.appName}`;
+          ? `Avis de contribution solidaire volontaire — ${t.appName}`
+          : `Voluntary Solidarity Contribution Notice — ${t.appName}`;
+
+    const summaryTitle =
+      lang === "ar"
+        ? "ملخص شفافية الصندوق المشترك:"
+        : lang === "fr"
+          ? "Résumé de transparence du fonds :"
+          : "Shared Fund Transparency Summary:";
+
+    const totalLabel =
+      lang === "ar"
+        ? "إجمالي المساهمات"
+        : lang === "fr"
+          ? "Total des contributions"
+          : "Total Contributions";
+
+    const expensesLabel =
+      lang === "ar"
+        ? "مجموع المصاريف"
+        : lang === "fr"
+          ? "Total des dépenses"
+          : "Total Expenses";
+
+    const balanceLabel =
+      lang === "ar"
+        ? "الرصيد الباقي"
+        : lang === "fr"
+          ? "Solde restant"
+          : "Remaining Balance";
+
+    const legalDisclaimer =
+      lang === "ar"
+        ? "تنويه قانوني: هذا المبلغ مساهمة تضامنية رمزية وطوعية بالكامل لدعم النظافة والصيانة المشتركة للعمارة، وليس رسماً إجبارياً أو التزاماً مالياً مفروضاً من جهة رسمية، ولا يترتب على عدم المساهمة أي غرامة أو إلزام."
+        : lang === "fr"
+          ? "Mention légale : Ce montant est une contribution solidaire symbolique et volontaire pour l'entretien de l'immeuble, et non une taxe obligatoire ou une créance officielle."
+          : "Legal notice: This is a voluntary symbolic solidarity contribution for building upkeep, not a mandatory fee or official levy.";
 
     const lines = [
       header,
@@ -87,7 +144,14 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
       `${buildingName} · ${t.common.apartment} ${receipt.apartmentNumber}`,
       residentName ? `${t.residents.residentName}: ${residentName}` : "",
       `${lang === "ar" ? "الفترة" : "Period"}: ${periodText}`,
-      `${lang === "ar" ? "المبلغ" : "Amount"}: ${formatCurrency(receipt.totalAmount, lang)}`,
+      `${lang === "ar" ? "المساهمة الطوعية" : "Contribution"}: ${formatCurrency(receipt.totalAmount, lang)}`,
+      "----------------",
+      summaryTitle,
+      `• ${totalLabel}: ${formatCurrency(fundSummary.totalContributions, lang)}`,
+      `• ${expensesLabel}: ${formatCurrency(fundSummary.totalExpenses, lang)}`,
+      `• ${balanceLabel}: ${formatCurrency(fundSummary.remainingBalance, lang)}`,
+      "----------------",
+      legalDisclaimer,
       isCancelled
         ? `${t.common.status}: ${t.receipts.statusCancelled}${
             cancelReason ? ` (${cancelReason})` : ""
@@ -106,6 +170,9 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
     buildingName,
     residentName,
     periodText,
+    fundSummary.totalContributions,
+    fundSummary.totalExpenses,
+    fundSummary.remainingBalance,
     isCancelled,
     cancelReason,
   ]);
@@ -122,12 +189,10 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
     try {
       await navigator.clipboard.writeText(messageText);
       onToast(
-        lang === "ar" ? "تم نسخ نص الوصل" : lang === "fr" ? "Reçu copié" : "Receipt copied"
+        lang === "ar" ? "تم نسخ نص الإشعار" : lang === "fr" ? "Avis copié" : "Notice copied"
       );
     } catch {
-      onToast(
-        lang === "ar" ? "تعذر النسخ تلقائياً" : "Copy failed"
-      );
+      onToast(lang === "ar" ? "تعذر النسخ تلقائياً" : "Copy failed");
     }
   };
 
@@ -207,8 +272,8 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
             <div className="rounded-xl bg-rose-50/90 border border-rose-200/80 px-4 py-3 text-xs text-rose-800 space-y-1">
               <div className="font-bold">
                 {lang === "ar"
-                  ? "هذا الوصل ملغى ولا يُعد إثبات دفع سارياً."
-                  : "This receipt has been cancelled and is no longer valid."}
+                  ? "هذا الإشعار ملغى ولا يُعد إثبات مساهمة سارياً."
+                  : "This notice has been cancelled and is no longer valid."}
               </div>
               {(cancelReason || receipt.cancelReason) && (
                 <div className="text-rose-700/90">
@@ -223,7 +288,7 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
           <div className="grid grid-cols-2 gap-3">
             <div className="rounded-xl bg-slate-50 border border-slate-200/70 p-3.5">
               <div className="text-[11px] font-medium text-slate-500">
-                {lang === "ar" ? "المبلغ الإجمالي" : "Total Amount"}
+                {lang === "ar" ? "المساهمة الطوعية" : "Contribution"}
               </div>
               <div
                 className={`text-lg font-bold font-mono tabular-nums mt-0.5 ${
@@ -239,6 +304,34 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
               </div>
               <div className="text-xs font-semibold font-mono tabular-nums text-slate-800 mt-1.5">
                 {periodText}
+              </div>
+            </div>
+          </div>
+
+          {/* Fund Totals Preview */}
+          <div className="grid grid-cols-3 gap-2">
+            <div className="rounded-xl bg-emerald-50/70 border border-emerald-200/70 p-2.5">
+              <div className="text-[10px] font-medium text-emerald-800">
+                {lang === "ar" ? "إجمالي المساهمات" : "Contributions"}
+              </div>
+              <div className="text-xs font-bold font-mono tabular-nums text-emerald-950 mt-0.5">
+                {formatCurrency(fundSummary.totalContributions, lang)}
+              </div>
+            </div>
+            <div className="rounded-xl bg-amber-50/70 border border-amber-200/70 p-2.5">
+              <div className="text-[10px] font-medium text-amber-800">
+                {lang === "ar" ? "مجموع المصاريف" : "Expenses"}
+              </div>
+              <div className="text-xs font-bold font-mono tabular-nums text-amber-950 mt-0.5">
+                {formatCurrency(fundSummary.totalExpenses, lang)}
+              </div>
+            </div>
+            <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-2.5">
+              <div className="text-[10px] font-medium text-slate-600">
+                {lang === "ar" ? "الرصيد الباقي" : "Balance"}
+              </div>
+              <div className="text-xs font-bold font-mono tabular-nums text-slate-900 mt-0.5">
+                {formatCurrency(fundSummary.remainingBalance, lang)}
               </div>
             </div>
           </div>
@@ -292,7 +385,7 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
               className="rounded-xl bg-rose-50/60 border border-rose-200/80 p-4 space-y-3"
             >
               <div className="text-xs font-bold text-rose-800">
-                {lang === "ar" ? "تأكيد إلغاء الوصل" : "Confirm Receipt Cancellation"}
+                {lang === "ar" ? "تأكيد إلغاء الإشعار" : "Confirm Notice Cancellation"}
               </div>
               <input
                 type="text"
