@@ -12,14 +12,16 @@ import {
 } from "lucide-react";
 import { Dictionary } from "./i18n";
 import { getBuildingDisplayName } from "./useAppStore";
-import { BuildingData, Lang, ReceiptRecord } from "./types";
+import { BuildingData, GlobalSettings, Lang, ReceiptRecord } from "./types";
 import { formatCurrency, formatMonthLabel } from "./months";
+import { computeBuildingMonthSummary } from "./finance";
 
 interface ReceiptWhatsAppModalProps {
   t: Dictionary;
   lang: Lang;
   receipt: ReceiptRecord;
   building: BuildingData;
+  settings?: GlobalSettings;
   residentName?: string;
   residentPhone?: string;
   canCancel: boolean;
@@ -37,36 +39,12 @@ function normalizeWhatsAppPhone(raw: string): string {
   return digits;
 }
 
-function formatAdminReceiptNumber(
-  receipt: ReceiptRecord,
-  building: BuildingData
-): string {
-  if (receipt.receiptNumber && !receipt.receiptNumber.startsWith("rcp_")) {
-    return receipt.receiptNumber;
-  }
-
-  const year = (receipt.recordedMonth || receipt.fromMonth || "2026-12").slice(0, 4);
-  const receiptsList = Array.isArray(building.receipts) ? building.receipts : [];
-
-  const sortedByTime = [...receiptsList].sort((a, b) => {
-    const ta = Date.parse(a.issuedAt || "") || 0;
-    const tb = Date.parse(b.issuedAt || "") || 0;
-    if (ta !== tb) return ta - tb;
-    return String(a.id).localeCompare(String(b.id));
-  });
-
-  const idx = sortedByTime.findIndex((r) => r.id === receipt.id);
-  const seq = idx >= 0 ? idx + 1 : 1;
-  const padded = String(seq).padStart(4, "0");
-
-  return `B${building.id}-${year}-${padded}`;
-}
-
 export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
   t,
   lang,
   receipt,
   building,
+  settings,
   residentName,
   residentPhone,
   canCancel,
@@ -75,24 +53,37 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
   onCancelReceipt,
   onToast,
 }) => {
-  const isCancelled = Boolean(receipt.cancelledAt || receipt.status === "cancelled");
+  const receiptRecord = receipt as ReceiptRecord & {
+    receiptNumber?: string;
+    cancelledAt?: string;
+    cancelReason?: string;
+    allocations?: { month: string; amount: number }[];
+  };
+
+  const isCancelled = Boolean(receiptRecord.cancelledAt || receipt.status === "cancelled");
   const buildingName = getBuildingDisplayName(building.id, lang);
-  const adminReceiptNumber = useMemo(
-    () => formatAdminReceiptNumber(receipt, building),
-    [receipt, building]
-  );
+  const receiptCode = receiptRecord.receiptNo || receiptRecord.receiptNumber || receipt.id;
 
   const [phoneInput, setPhoneInput] = useState(residentPhone || "");
   const [cancelMode, setCancelMode] = useState(false);
-  const [cancelReason, setCancelReason] = useState(receipt.cancelReason || "");
+  const [cancelReason, setCancelReason] = useState(receiptRecord.cancelReason || "");
 
   useEffect(() => {
     setPhoneInput(residentPhone || "");
     setCancelMode(false);
-    setCancelReason(receipt.cancelReason || "");
-  }, [receipt.id, receipt.cancelReason, residentPhone]);
+    setCancelReason(receiptRecord.cancelReason || "");
+  }, [receipt.id, receiptRecord.cancelReason, residentPhone]);
 
-  const allocations = Array.isArray(receipt.allocations) ? receipt.allocations : [];
+  const allocations = useMemo(() => {
+    if (Array.isArray(receipt.items) && receipt.items.length > 0) {
+      return receipt.items.map((item) => ({ month: item.month, amount: item.amount }));
+    }
+    if (Array.isArray(receiptRecord.allocations)) {
+      return receiptRecord.allocations;
+    }
+    return [];
+  }, [receipt.items, receiptRecord.allocations]);
+
   const periodText = useMemo(() => {
     if (receipt.fromMonth && receipt.toMonth) {
       return receipt.fromMonth === receipt.toMonth
@@ -103,37 +94,36 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
   }, [receipt.fromMonth, receipt.toMonth, receipt.recordedMonth, lang]);
 
   const fundSummary = useMemo(() => {
-    const rawBuilding = building as BuildingData & {
-      openingBalance?: number;
-      previousBalance?: number;
+    const safeSettings: GlobalSettings = settings ?? {
+      activeMonth: receipt.recordedMonth || "2026-12",
+      defaultMonthlyFee: 500,
+      defaultOpeningBalance: 0,
+      autoOpenReceiptModal: true,
+      delinquencyStartMonth: "2027-01",
+      elevatorAlertThreshold: 3,
+      showAllMonths: false,
+      fundName: t.appName,
+      siteSubtitle: "",
     };
-    const openingBalance =
-      Number(rawBuilding.openingBalance ?? rawBuilding.previousBalance ?? 0) || 0;
 
-    const receiptsList = Array.isArray(building.receipts) ? building.receipts : [];
-    const expensesList = Array.isArray(building.expenses) ? building.expenses : [];
+    const summary = computeBuildingMonthSummary(
+      building,
+      receipt.recordedMonth || safeSettings.activeMonth,
+      safeSettings
+    );
 
-    const totalContributions = receiptsList
-      .filter((r) => r.status !== "cancelled" && !r.cancelledAt)
-      .reduce((sum, r) => sum + (Number(r.totalAmount) || 0), 0);
-
-    const totalExpenses = expensesList
-      .filter(
-        (e) =>
-          (e as { status?: string; cancelledAt?: string }).status !== "cancelled" &&
-          !(e as { cancelledAt?: string }).cancelledAt
-      )
-      .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-
-    const remainingBalance = openingBalance + totalContributions - totalExpenses;
+    const baseOpeningBalance = Number.isFinite(Number(building.baseOpeningBalance))
+      ? Number(building.baseOpeningBalance)
+      : 0;
 
     return {
-      openingBalance,
-      totalContributions,
-      totalExpenses,
-      remainingBalance,
+      previousBalance: summary.previousBalance,
+      baseOpeningBalance,
+      totalContributions: summary.totalSubscriptionsCollected,
+      totalExpenses: summary.totalExpenses,
+      remainingBalance: summary.remainingBalance,
     };
-  }, [building]);
+  }, [building, receipt.recordedMonth, settings, t.appName]);
 
   const messageText = useMemo(() => {
     const header =
@@ -150,12 +140,19 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
           ? "Résumé de transparence du fonds :"
           : "Shared Fund Transparency Summary:";
 
+    const prevBalanceLabel =
+      lang === "ar"
+        ? "الرصيد السابق"
+        : lang === "fr"
+          ? "Solde précédent"
+          : "Previous Balance";
+
     const openingLabel =
       lang === "ar"
-        ? "المبلغ الافتتاحي"
+        ? "المبلغ الافتتاحي الأساسي"
         : lang === "fr"
-          ? "Solde d'ouverture"
-          : "Opening Balance";
+          ? "Solde d'ouverture initial"
+          : "Initial Opening Balance";
 
     const totalLabel =
       lang === "ar"
@@ -187,14 +184,15 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
 
     const lines = [
       header,
-      `${t.receipts?.number ?? "N°"}: ${adminReceiptNumber}`,
+      `N°: ${receiptCode}`,
       `${buildingName} · ${t.common.apartment} ${receipt.apartmentNumber}`,
       residentName ? `${t.residents.residentName}: ${residentName}` : "",
       `${lang === "ar" ? "الفترة" : "Period"}: ${periodText}`,
       `${lang === "ar" ? "المساهمة الطوعية" : "Contribution"}: ${formatCurrency(receipt.totalAmount, lang)}`,
       "----------------",
       summaryTitle,
-      `• ${openingLabel}: ${formatCurrency(fundSummary.openingBalance, lang)}`,
+      `• ${prevBalanceLabel}: ${formatCurrency(fundSummary.previousBalance, lang)}`,
+      `• ${openingLabel}: ${formatCurrency(fundSummary.baseOpeningBalance, lang)}`,
       `• ${totalLabel}: ${formatCurrency(fundSummary.totalContributions, lang)}`,
       `• ${expensesLabel}: ${formatCurrency(fundSummary.totalExpenses, lang)}`,
       `• ${balanceLabel}: ${formatCurrency(fundSummary.remainingBalance, lang)}`,
@@ -211,13 +209,14 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
   }, [
     lang,
     t,
-    adminReceiptNumber,
+    receiptCode,
     receipt.apartmentNumber,
     receipt.totalAmount,
     buildingName,
     residentName,
     periodText,
-    fundSummary.openingBalance,
+    fundSummary.previousBalance,
+    fundSummary.baseOpeningBalance,
     fundSummary.totalContributions,
     fundSummary.totalExpenses,
     fundSummary.remainingBalance,
@@ -272,9 +271,7 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-base font-bold font-mono text-slate-900 truncate">
-                  {adminReceiptNumber}
-                </h3>
+                <h3 className="text-base font-bold text-slate-900 truncate">{receiptCode}</h3>
                 <span
                   className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${
                     isCancelled
@@ -322,10 +319,10 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
                   ? "هذا الإشعار ملغى ولا يُعد إثبات مساهمة سارياً."
                   : "This notice has been cancelled and is no longer valid."}
               </div>
-              {(cancelReason || receipt.cancelReason) && (
+              {(cancelReason || receiptRecord.cancelReason) && (
                 <div className="text-rose-700/90">
                   {lang === "ar" ? "السبب: " : "Reason: "}
-                  {cancelReason || receipt.cancelReason}
+                  {cancelReason || receiptRecord.cancelReason}
                 </div>
               )}
             </div>
@@ -359,10 +356,10 @@ export const ReceiptWhatsAppModal: React.FC<ReceiptWhatsAppModalProps> = ({
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <div className="rounded-xl bg-sky-50/70 border border-sky-200/70 p-2.5">
               <div className="text-[10px] font-medium text-sky-800">
-                {lang === "ar" ? "المبلغ الافتتاحي" : "Opening"}
+                {lang === "ar" ? "الرصيد السابق" : "Previous"}
               </div>
               <div className="text-xs font-bold font-mono tabular-nums text-sky-950 mt-0.5">
-                {formatCurrency(fundSummary.openingBalance, lang)}
+                {formatCurrency(fundSummary.previousBalance, lang)}
               </div>
             </div>
             <div className="rounded-xl bg-emerald-50/70 border border-emerald-200/70 p-2.5">
