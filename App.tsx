@@ -56,6 +56,7 @@ type StoreWithSyncHelpers = ReturnType<typeof useAppStore> & {
     buildingId: BuildingId,
     remoteData: Partial<BuildingRecord>
   ) => void;
+  updateBuildingOpeningBalance?: (buildingId: BuildingId, openingBalance: number) => void;
 };
 
 export default function App() {
@@ -177,6 +178,29 @@ export default function App() {
   const handleSendResetEmail = useCallback(async (email: string): Promise<void> => {
     await requestInternalPasswordReset(email);
   }, []);
+
+  const handleSaveOpeningBalances = useCallback(
+    async (balances: Record<string, number>) => {
+      for (const id of BUILDING_IDS) {
+        const key = String(id);
+        if (!(key in balances)) continue;
+        const val = Number(balances[key]) || 0;
+
+        if (store.updateBuildingOpeningBalance) {
+          store.updateBuildingOpeningBalance(id, val);
+        } else if (store.applyRemoteBuildingSnapshot) {
+          store.applyRemoteBuildingSnapshot(id, {
+            openingBalance: val,
+          } as Partial<BuildingRecord>);
+        }
+      }
+
+      if (isOnline && store.triggerCloudSync) {
+        await store.triggerCloudSync();
+      }
+    },
+    [store, isOnline]
+  );
 
   const triggerPrint = useCallback((payload: PrintPayload) => {
     setPrintPayload(payload);
@@ -552,17 +576,15 @@ export default function App() {
               <SettingsView
                 t={t}
                 lang={lang}
-                building={activeBuilding}
+                db={db}
                 settings={db.settings}
-                lastCloudSyncAt={db.lastCloudSyncAt}
                 queueCount={queueCount}
-                isOnline={isOnline}
+                canEditSettings={permissions.canEditSettings}
+                canSync={isOnline}
                 onChangeLang={store.setLang}
-                onUpdateSettings={store.updateSettings}
-                onUpdateBuildingMonthConfig={store.updateBuildingMonthConfig}
-                onOpenChangePassword={() => setShowChangePassword(true)}
-                onSignOut={handleSignOut}
-                onSyncNow={store.triggerCloudSync}
+                onSaveSettings={store.updateSettings}
+                onSaveOpeningBalances={handleSaveOpeningBalances}
+                onSyncBackup={store.triggerCloudSync}
                 onToast={showToast}
               />
             )}
