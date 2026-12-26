@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -99,8 +99,22 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
   const [hideNames, setHideNames] = useState(true);
   const [apartmentFilter, setApartmentFilter] = useState<ApartmentFilterTab>("all");
   const [exemptionKindFilter, setExemptionKindFilter] = useState<"all" | ExemptionReasonKind>("all");
-  const [showApercuInline, setShowApercuInline] = useState(true);
+  const [apercuOpen, setApercuOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
+
+  useEffect(() => {
+    if (!apercuOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setApercuOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [apercuOpen]);
 
   const buildingsList = useMemo(
     () => BUILDING_IDS.map((id) => db.buildings[id]).filter(Boolean),
@@ -193,7 +207,7 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
       "------------------------",
       `✅ الشقق المساهمة (${report.paidCount}/${report.eligibleCount} · ${report.collectionRatePercent}%): ${paidList}`,
       `⚠️ الشقق غير المساهمة (${report.unpaidApartments.length}): ${unpaidList}`,
-      `🕊️ الشقق المعفاة (${enrichedExemptApartments.length}): ${exemptList}`,
+      `🕊️ المعفيون (${enrichedExemptApartments.length}): ${exemptList}`,
       `🏚️ المساكن غير المأهولة (${report.vacantApartments.length}): ${vacantList}`,
       "------------------------",
       `• الرصيد السابق: ${formatCurrency(report.openingBalance, "ar")}`,
@@ -300,7 +314,7 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
   <div class="box"><strong>الشقق المساهمة (${report.paidCount}/${report.eligibleCount}):</strong> ${
       report.paidApartmentNumbers.map((n) => `شقة ${n}`).join("، ") || "لا يوجد"
     }</div>
-  <div class="box"><strong>الشقق المعفاة (${enrichedExemptApartments.length}):</strong> ${
+  <div class="box"><strong>المعفيون (${enrichedExemptApartments.length}):</strong> ${
       enrichedExemptApartments
         .map((a) => `${formatAptLabel(a.number, a.name)} (${a.kindLabel})`)
         .join("، ") || "لا يوجد"
@@ -338,8 +352,8 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
       try {
         window.print();
       } catch {
-        setShowApercuInline(true);
-        onToast("تم عرض Aperçu المباشر للوحة الإعلانات");
+        setApercuOpen(true);
+        onToast("تم فتح Aperçu للطباعة");
       }
     }, 150);
   };
@@ -350,9 +364,9 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
       label: "الكل",
       count: report.eligibleCount + enrichedExemptApartments.length + report.vacantApartments.length,
     },
+    { id: "exempt", label: "المعفيون (عزل)", count: enrichedExemptApartments.length },
     { id: "paid", label: "المساهمة", count: report.paidApartmentNumbers.length },
     { id: "unpaid", label: "غير المساهمة", count: report.unpaidApartments.length },
-    { id: "exempt", label: "المعفاة (عزل)", count: enrichedExemptApartments.length },
     { id: "vacant", label: "غير المأهولة", count: report.vacantApartments.length },
   ];
 
@@ -453,11 +467,11 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
 
             <button
               type="button"
-              onClick={() => setShowApercuInline((prev) => !prev)}
+              onClick={() => setApercuOpen(true)}
               className="h-9 px-3.5 rounded-xl border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 text-xs font-semibold inline-flex items-center gap-1.5"
             >
               <Eye className="w-3.5 h-3.5" />
-              <span>{showApercuInline ? "إخفاء Aperçu" : "Aperçu اللوحة"}</span>
+              <span>Aperçu</span>
             </button>
 
             <button
@@ -472,94 +486,30 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
         </div>
       </div>
 
-      {/* Inline Aperçu Card */}
-      {showApercuInline && (
-        <div className="bg-white border-2 border-slate-900/15 rounded-2xl p-5 space-y-4 shadow-xs">
-          <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3">
-            <div>
-              <div className="text-[11px] font-bold text-indigo-700">Aperçu — لوحة الإعلانات</div>
-              <h2 className="text-base font-extrabold text-slate-900">
-                {settings.fundName || t.appName} · {report.scopeLabel}
-              </h2>
-              <div className="text-xs text-slate-600">
-                {report.label} · {report.periodKey} · {hideNames ? "الأسماء مخفية" : "الأسماء ظاهرة"}
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={triggerPrint}
-                className="h-8 px-3 rounded-lg bg-slate-900 text-white text-xs font-semibold inline-flex items-center gap-1.5"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>طباعة</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowApercuInline(false)}
-                className="p-1.5 rounded-lg border border-slate-200 text-slate-600"
-                aria-label="إغلاق Aperçu"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-            <div className="border border-slate-200 rounded-xl p-3">
-              <div className="text-slate-500">الرصيد السابق</div>
-              <div className="font-bold font-mono mt-0.5">{formatCurrency(report.openingBalance, lang)}</div>
-            </div>
-            <div className="border border-slate-200 rounded-xl p-3">
-              <div className="text-slate-500">إجمالي المساهمات</div>
-              <div className="font-bold font-mono text-emerald-700 mt-0.5">
-                {formatCurrency(report.totalSubscriptions, lang)}
-              </div>
-            </div>
-            <div className="border border-slate-200 rounded-xl p-3">
-              <div className="text-slate-500">المصاريف</div>
-              <div className="font-bold font-mono text-amber-700 mt-0.5">
-                {formatCurrency(report.totalExpenses, lang)}
-              </div>
-            </div>
-            <div className="border border-slate-900 bg-slate-50 rounded-xl p-3">
-              <div className="text-slate-600">الباقي في الخزينة</div>
-              <div className="font-extrabold font-mono mt-0.5">
-                {formatCurrency(report.closingBalance, lang)}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Exemption Categories & Isolation Section */}
-      <div className="bg-white border border-slate-200/80 rounded-2xl p-5 space-y-4">
+      {/* Dedicated "المعفيون" Section (Always Visible + Isolatable) */}
+      <div className="bg-white border-2 border-emerald-200/90 rounded-2xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-            <Filter className="w-4 h-4 text-indigo-600" />
-            <span>خانة الإعفاء وعزل الشقق</span>
+          <div className="flex items-center gap-2 text-sm font-bold text-emerald-950">
+            <ShieldCheck className="w-4 h-4 text-emerald-700" />
+            <span>المعفيون ({filteredExemptApartments.length})</span>
           </div>
-          <div className="flex flex-wrap gap-1.5">
-            {filterChips.map((chip) => (
-              <button
-                key={chip.id}
-                type="button"
-                onClick={() => setApartmentFilter(chip.id)}
-                className={`h-8 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 ${
-                  apartmentFilter === chip.id
-                    ? "bg-slate-900 text-white"
-                    : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                }`}
-              >
-                <span>{chip.label}</span>
-                <span className="font-mono opacity-80">({chip.count})</span>
-              </button>
-            ))}
-          </div>
+          <button
+            type="button"
+            onClick={() =>
+              setApartmentFilter((prev) => (prev === "exempt" ? "all" : "exempt"))
+            }
+            className={`h-8 px-3 rounded-xl text-xs font-semibold ${
+              apartmentFilter === "exempt"
+                ? "bg-emerald-700 text-white"
+                : "bg-emerald-50 text-emerald-900 border border-emerald-200"
+            }`}
+          >
+            {apartmentFilter === "exempt" ? "إظهار جميع الفئات" : "عزل المعفيين فقط"}
+          </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="text-slate-500 font-semibold ml-1">نوع الإعفاء:</span>
+          <span className="text-slate-500 font-semibold ml-1">تصنيف الإعفاء:</span>
           <button
             type="button"
             onClick={() => setExemptionKindFilter("all")}
@@ -587,38 +537,65 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
           ))}
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-          {(apartmentFilter === "all" || apartmentFilter === "exempt") && (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 space-y-1.5">
-              <div className="font-bold text-emerald-900 flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4" />
-                <span>الشقق المعفاة ({filteredExemptApartments.length})</span>
-              </div>
-              {filteredExemptApartments.length === 0 ? (
-                <div className="text-emerald-800/70">لا توجد شقق معفاة ضمن هذا التصنيف.</div>
-              ) : (
-                <ul className="space-y-1 text-emerald-950">
-                  {filteredExemptApartments.map((a) => (
-                    <li key={a.number} className="flex items-center justify-between gap-2">
-                      <span>{formatAptLabel(a.number, a.name)}</span>
-                      <span className="text-[11px] bg-white/90 px-2 py-0.5 rounded border border-emerald-200">
-                        {a.kindLabel}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
+        {filteredExemptApartments.length === 0 ? (
+          <div className="rounded-xl bg-emerald-50/50 border border-emerald-100 px-4 py-3 text-xs text-emerald-900/80">
+            لا توجد شقق ضمن فئة المعفيين للتصنيف المحدد في هذا النطاق.
+          </div>
+        ) : (
+          <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+            {filteredExemptApartments.map((a) => (
+              <li
+                key={a.number}
+                className="rounded-xl bg-emerald-50/60 border border-emerald-200 px-3.5 py-2.5 flex items-center justify-between gap-2"
+              >
+                <span className="font-semibold text-emerald-950">
+                  {formatAptLabel(a.number, a.name)}
+                </span>
+                <span className="text-[11px] bg-white px-2 py-0.5 rounded border border-emerald-200 text-emerald-800">
+                  {a.kindLabel}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
 
-          {(apartmentFilter === "all" || apartmentFilter === "vacant") && (
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-1.5">
-              <div className="font-bold text-slate-800">
-                المساكن غير المأهولة ({report.vacantApartments.length})
+      {/* Apartment Isolation Chips */}
+      <div className="bg-white border border-slate-200/80 rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+            <Filter className="w-4 h-4 text-indigo-600" />
+            <span>عزل الشقق حسب الحالة</span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {filterChips.map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={() => setApartmentFilter(chip.id)}
+                className={`h-8 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 ${
+                  apartmentFilter === chip.id
+                    ? "bg-slate-900 text-white"
+                    : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                }`}
+              >
+                <span>{chip.label}</span>
+                <span className="font-mono opacity-80">({chip.count})</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+          {(apartmentFilter === "all" || apartmentFilter === "paid") && (
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3.5 space-y-1.5">
+              <div className="font-bold text-indigo-900 flex items-center gap-1.5">
+                <Check className="w-4 h-4" />
+                <span>الشقق المساهمة ({report.paidApartmentNumbers.length})</span>
               </div>
-              <div className="text-slate-700 font-mono">
-                {report.vacantApartments.length
-                  ? report.vacantApartments.map((a) => `شقة ${a.number}`).join("، ")
+              <div className="text-indigo-950 font-mono">
+                {report.paidApartmentNumbers.length
+                  ? report.paidApartmentNumbers.map((n) => `شقة ${n}`).join("، ")
                   : "لا يوجد"}
               </div>
             </div>
@@ -639,15 +616,14 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
             </div>
           )}
 
-          {(apartmentFilter === "all" || apartmentFilter === "paid") && (
-            <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3.5 space-y-1.5">
-              <div className="font-bold text-indigo-900 flex items-center gap-1.5">
-                <Check className="w-4 h-4" />
-                <span>الشقق المساهمة ({report.paidApartmentNumbers.length})</span>
+          {(apartmentFilter === "all" || apartmentFilter === "vacant") && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-1.5">
+              <div className="font-bold text-slate-800">
+                المساكن غير المأهولة ({report.vacantApartments.length})
               </div>
-              <div className="text-indigo-950 font-mono">
-                {report.paidApartmentNumbers.length
-                  ? report.paidApartmentNumbers.map((n) => `شقة ${n}`).join("، ")
+              <div className="text-slate-700 font-mono">
+                {report.vacantApartments.length
+                  ? report.vacantApartments.map((a) => `شقة ${a.number}`).join("، ")
                   : "لا يوجد"}
               </div>
             </div>
@@ -802,6 +778,100 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Aperçu Modal (Closable via X, Backdrop, or Escape) */}
+      {apercuOpen && (
+        <div
+          className="fixed inset-0 z-[100] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4 no-print"
+          onClick={() => setApercuOpen(false)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="bg-white rounded-2xl border border-slate-200 w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
+              <div className="text-sm font-bold text-slate-900">
+                Aperçu — لوحة الإعلانات ({report.scopeLabel})
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={triggerPrint}
+                  className="h-9 px-4 rounded-xl bg-slate-900 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>طباعة</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setApercuOpen(false)}
+                  className="h-9 px-3 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-semibold inline-flex items-center gap-1"
+                  aria-label="إغلاق Aperçu"
+                >
+                  <X className="w-4 h-4" />
+                  <span>إغلاق</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="p-6 overflow-y-auto space-y-4 bg-slate-100/70 text-xs">
+              <div className="bg-white border border-slate-300 rounded-xl p-5 space-y-4">
+                <div className="border-b-2 border-slate-900 pb-3 flex items-start justify-between gap-3">
+                  <div>
+                    <div className="font-bold text-slate-600">{settings.fundName || t.appName}</div>
+                    <h2 className="text-lg font-extrabold text-slate-900 mt-0.5">
+                      لوحة إعلانات الصندوق — {report.scopeLabel}
+                    </h2>
+                    <div className="text-slate-600 mt-0.5">
+                      {report.label} · {report.periodKey} · {hideNames ? "الأسماء مخفية" : "الأسماء ظاهرة"}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div className="border border-slate-200 rounded-lg p-3">
+                    <div className="text-slate-500">الرصيد السابق</div>
+                    <div className="font-bold font-mono mt-0.5">{formatCurrency(report.openingBalance, lang)}</div>
+                  </div>
+                  <div className="border border-slate-200 rounded-lg p-3">
+                    <div className="text-slate-500">إجمالي المساهمات</div>
+                    <div className="font-bold font-mono text-emerald-700 mt-0.5">
+                      {formatCurrency(report.totalSubscriptions, lang)}
+                    </div>
+                  </div>
+                  <div className="border border-slate-200 rounded-lg p-3">
+                    <div className="text-slate-500">المصاريف</div>
+                    <div className="font-bold font-mono text-amber-700 mt-0.5">
+                      {formatCurrency(report.totalExpenses, lang)}
+                    </div>
+                  </div>
+                  <div className="border border-slate-900 bg-slate-50 rounded-lg p-3">
+                    <div className="text-slate-600">الباقي في الخزينة</div>
+                    <div className="font-extrabold font-mono mt-0.5">
+                      {formatCurrency(report.closingBalance, lang)}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="border border-emerald-200 bg-emerald-50/50 rounded-lg p-3">
+                  <div className="font-bold text-emerald-950 mb-1">
+                    المعفيون ({enrichedExemptApartments.length})
+                  </div>
+                  <div className="text-emerald-900">
+                    {enrichedExemptApartments.length
+                      ? enrichedExemptApartments
+                          .map((a) => `${formatAptLabel(a.number, a.name)} — ${a.kindLabel}`)
+                          .join("، ")
+                      : "لا يوجد"}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
