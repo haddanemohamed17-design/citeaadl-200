@@ -23,6 +23,8 @@ interface SettingsViewProps {
   queueCount: number;
   canEditSettings?: boolean;
   canSync?: boolean;
+  currentRole?: "building_head" | "president" | "tech_coordinator";
+  assignedBuildingId?: number;
   onChangeLang: (lang: Lang) => void;
   onSaveSettings: (patch: Partial<GlobalSettings>) => void;
   onSaveOpeningBalances?: (balances: Record<string, number>) => Promise<void> | void;
@@ -38,6 +40,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   queueCount,
   canEditSettings = true,
   canSync = true,
+  currentRole,
+  assignedBuildingId,
   onChangeLang,
   onSaveSettings,
   onSaveOpeningBalances,
@@ -80,6 +84,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setOpeningBalances(next);
   }, [buildingsList]);
 
+  const canEditBuildingBalance = (buildingId: number): boolean => {
+    if (!canEditSettings) return false;
+    if (currentRole === "building_head") {
+      return assignedBuildingId === buildingId;
+    }
+    return true;
+  };
+
+  const editableBuildingsCount = useMemo(
+    () => buildingsList.filter((b) => b?.id && canEditBuildingBalance(b.id)).length,
+    [buildingsList, canEditSettings, currentRole, assignedBuildingId]
+  );
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canEditSettings) return;
@@ -94,11 +111,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const handleSaveBalances = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canEditSettings || savingBalances) return;
+    if (!canEditSettings || savingBalances || editableBuildingsCount === 0) return;
 
     const normalized: Record<string, number> = {};
     for (const b of buildingsList) {
-      if (!b?.id) continue;
+      if (!b?.id || !canEditBuildingBalance(b.id)) continue;
       const parsed = Number(openingBalances[b.id] ?? 0);
       normalized[b.id] = Number.isFinite(parsed) ? parsed : 0;
     }
@@ -114,10 +131,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       }
       onToast(
         lang === "ar"
-          ? "تم حفظ المبالغ الافتتاحية للعمارات"
+          ? "تم حفظ المبلغ الافتتاحي للعمارة المسموحة"
           : lang === "fr"
-            ? "Soldes d'ouverture enregistrés"
-            : "Opening balances saved"
+            ? "Solde d'ouverture enregistré"
+            : "Opening balance saved"
       );
     } finally {
       setSavingBalances(false);
@@ -239,7 +256,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
 
-          <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl self-start sm:self-auto">
+          <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-xl self-start sm:self-auto">
             {(
               [
                 ["ar", "العربية"],
@@ -291,7 +308,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               المبلغ الافتتاحي لكل عمارة (دج)
             </h2>
             <p className="text-xs text-slate-500">
-              يُضاف إلى إجمالي المساهمات عند احتساب الرصيد المتاح في الصندوق وإشعارات واتساب.
+              {currentRole === "building_head"
+                ? "يمكنك تعديل المبلغ الافتتاحي للعمارة المسندة إليك فقط."
+                : "يُضاف إلى إجمالي المساهمات عند احتساب الرصيد المتاح في الصندوق وإشعارات واتساب."}
             </p>
           </div>
         </div>
@@ -300,25 +319,38 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {buildingsList.map((b) => {
               const label = getBuildingDisplayName(b.id, lang);
+              const editable = canEditBuildingBalance(b.id);
               return (
                 <div
                   key={b.id}
-                  className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3 space-y-1.5"
+                  className={`rounded-xl border p-3 space-y-1.5 ${
+                    editable
+                      ? "border-sky-200/90 bg-sky-50/30"
+                      : "border-slate-200/80 bg-slate-50/70"
+                  }`}
                 >
-                  <label className="block text-xs font-semibold text-slate-800">{label}</label>
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="block text-xs font-semibold text-slate-800">{label}</label>
+                    {!editable && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-500">
+                        <Lock className="w-3 h-3" />
+                        <span>{lang === "ar" ? "مقفل" : "Locked"}</span>
+                      </span>
+                    )}
+                  </div>
                   <input
                     type="number"
                     step="any"
                     dir="ltr"
                     value={openingBalances[b.id] ?? "0"}
-                    disabled={!canEditSettings}
+                    disabled={!editable}
                     onChange={(e) =>
                       setOpeningBalances((prev) => ({
                         ...prev,
                         [b.id]: e.target.value,
                       }))
                     }
-                    className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white disabled:bg-slate-100 text-sm font-mono tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500"
+                    className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white disabled:bg-slate-100 disabled:text-slate-500 text-sm font-mono tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500"
                   />
                 </div>
               );
@@ -328,7 +360,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="text-xs text-slate-500">لا توجد عمارات متاحة حالياً.</div>
         )}
 
-        {canEditSettings && buildingsList.length > 0 && (
+        {editableBuildingsCount > 0 && buildingsList.length > 0 && (
           <div className="pt-2 flex justify-end">
             <button
               type="submit"
