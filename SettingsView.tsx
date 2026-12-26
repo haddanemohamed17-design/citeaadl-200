@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Building2,
   Calendar,
@@ -59,6 +59,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [syncing, setSyncing] = useState(false);
   const [savingBalances, setSavingBalances] = useState(false);
 
+  // يمنع snapshot متأخر من مسح القيمة بعد الحفظ مباشرة
+  const pendingSavedBalancesRef = useRef<Record<string, number>>({});
+
   const buildingsList = useMemo(() => {
     const raw = db?.buildings;
     if (!raw) return [];
@@ -74,16 +77,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setElevatorAlertThreshold(safeThreshold);
   }, [safeActiveMonth, safeStartMonth, safeThreshold]);
 
-  useEffect(() => {
-    const next: Record<string, string> = {};
-    for (const b of buildingsList) {
-      if (!b?.id) continue;
-      const val = Number((b as { openingBalance?: number }).openingBalance) || 0;
-      next[b.id] = String(val);
-    }
-    setOpeningBalances(next);
-  }, [buildingsList]);
-
   const canEditBuildingBalance = (buildingId: number): boolean => {
     if (!canEditSettings) return false;
     if (currentRole === "building_head") {
@@ -91,6 +84,28 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
     return true;
   };
+
+  useEffect(() => {
+    const next: Record<string, string> = {};
+    for (const b of buildingsList) {
+      if (!b?.id) continue;
+      const key = String(b.id);
+      const dbVal = Number((b as { openingBalance?: number }).openingBalance) || 0;
+      const pendingVal = pendingSavedBalancesRef.current[key];
+
+      if (pendingVal !== undefined) {
+        if (dbVal === pendingVal) {
+          delete pendingSavedBalancesRef.current[key];
+          next[key] = String(dbVal);
+        } else {
+          next[key] = String(pendingVal);
+        }
+      } else {
+        next[key] = String(dbVal);
+      }
+    }
+    setOpeningBalances(next);
+  }, [buildingsList]);
 
   const editableBuildingsCount = useMemo(
     () => buildingsList.filter((b) => b?.id && canEditBuildingBalance(b.id)).length,
@@ -116,8 +131,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     const normalized: Record<string, number> = {};
     for (const b of buildingsList) {
       if (!b?.id || !canEditBuildingBalance(b.id)) continue;
-      const parsed = Number(openingBalances[b.id] ?? 0);
-      normalized[b.id] = Number.isFinite(parsed) ? parsed : 0;
+      const key = String(b.id);
+      const parsed = Number(openingBalances[key] ?? 0);
+      normalized[key] = Number.isFinite(parsed) ? parsed : 0;
     }
 
     setSavingBalances(true);
@@ -129,6 +145,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           buildingOpeningBalances: normalized,
         } as unknown as Partial<GlobalSettings>);
       }
+
+      pendingSavedBalancesRef.current = {
+        ...pendingSavedBalancesRef.current,
+        ...normalized,
+      };
+
+      setOpeningBalances((prev) => {
+        const updated = { ...prev };
+        for (const [id, val] of Object.entries(normalized)) {
+          updated[id] = String(val);
+        }
+        return updated;
+      });
+
       onToast(
         lang === "ar"
           ? "تم حفظ المبلغ الافتتاحي للعمارة المسموحة"
@@ -136,6 +166,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             ? "Solde d'ouverture enregistré"
             : "Opening balance saved"
       );
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : lang === "ar"
+            ? "تعذر حفظ المبلغ الافتتاحي"
+            : "Failed to save opening balance";
+      onToast(msg);
     } finally {
       setSavingBalances(false);
     }
@@ -147,6 +185,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     try {
       await onSyncBackup();
       onToast("تمت مزامنة البيانات السحابية");
+    } catch (err) {
+      const msg = err instanceof Error && err.message ? err.message : "فشلت المزامنة السحابية";
+      onToast(msg);
     } finally {
       setSyncing(false);
     }
@@ -318,6 +359,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         {buildingsList.length > 0 ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {buildingsList.map((b) => {
+              const key = String(b.id);
               const label = getBuildingDisplayName(b.id, lang);
               const editable = canEditBuildingBalance(b.id);
               return (
@@ -342,12 +384,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     type="number"
                     step="any"
                     dir="ltr"
-                    value={openingBalances[b.id] ?? "0"}
+                    value={openingBalances[key] ?? "0"}
                     disabled={!editable}
                     onChange={(e) =>
                       setOpeningBalances((prev) => ({
                         ...prev,
-                        [b.id]: e.target.value,
+                        [key]: e.target.value,
                       }))
                     }
                     className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white disabled:bg-slate-100 disabled:text-slate-500 text-sm font-mono tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500"
