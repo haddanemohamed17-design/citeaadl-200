@@ -31,6 +31,7 @@ import { TRANSLATIONS } from "./i18n";
 import { ACCOUNT_META, getBuildingDisplayName, useAppStore } from "./useAppStore";
 import {
   AccountId,
+  ApartmentRecord,
   BuildingData,
   BuildingId,
   Lang,
@@ -66,6 +67,11 @@ type StoreWithSyncHelpers = ReturnType<typeof useAppStore> & {
     remoteData: Partial<BuildingData>
   ) => void;
   updateBuildingOpeningBalance?: (buildingId: BuildingId, openingBalance: number) => void;
+  updateApartmentForBuilding?: (
+    buildingId: BuildingId,
+    aptNumber: number,
+    patch: Partial<Pick<ApartmentRecord, "status" | "exemptReason">>
+  ) => void;
 };
 
 export default function App() {
@@ -220,6 +226,24 @@ export default function App() {
       if (!updatedAny) return;
     },
     [authAccount?.role, assignedBuildingId, store]
+  );
+
+  const handleUpdateApartmentStatus = useCallback(
+    (
+      buildingId: BuildingId,
+      aptNumber: number,
+      patch: Partial<Pick<ApartmentRecord, "status" | "exemptReason">>
+    ) => {
+      if (store.updateApartmentForBuilding) {
+        store.updateApartmentForBuilding(buildingId, aptNumber, patch);
+        return;
+      }
+      if (db.selectedBuildingId !== buildingId) {
+        store.selectBuilding(buildingId);
+      }
+      store.updateApartment(aptNumber, patch);
+    },
+    [db.selectedBuildingId, store]
   );
 
   const triggerPrint = useCallback((payload: PrintPayload) => {
@@ -387,7 +411,6 @@ export default function App() {
             </div>
           </div>
 
-          {/* Building Selector 1..5 */}
           <div className="px-4 py-3.5 border-b border-white/10">
             <div className="text-[11px] text-white/70 font-medium mb-2 flex items-center gap-1.5">
               <Building2 className="w-3.5 h-3.5 text-[#e5c16a]" />
@@ -418,7 +441,6 @@ export default function App() {
             </div>
           </div>
 
-          {/* Navigation */}
           <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
             {navItems.map((item) => {
               const Icon = item.icon;
@@ -452,7 +474,6 @@ export default function App() {
             })}
           </nav>
 
-          {/* Sidebar Footer */}
           <div className="p-4 border-t border-white/10 space-y-2">
             <PWAInstallButton t={t} variant="dark" />
             <div className="flex items-center gap-2 pt-1">
@@ -476,7 +497,6 @@ export default function App() {
           </div>
         </aside>
 
-        {/* Main Content Area */}
         <div className="flex-1 flex flex-col min-w-0 lg:ps-64">
           <header className="sticky top-0 z-20 h-14 bg-white border-b border-[#dde2e8] px-4 sm:px-6 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -633,6 +653,7 @@ export default function App() {
                 onChangeLang={store.setLang}
                 onSaveSettings={store.updateSettings}
                 onSaveOpeningBalances={handleSaveOpeningBalances}
+                onUpdateApartmentStatus={handleUpdateApartmentStatus}
                 onSyncBackup={store.triggerCloudSync}
                 onToast={showToast}
               />
@@ -640,7 +661,6 @@ export default function App() {
           </main>
         </div>
 
-        {/* Mobile Drawer */}
         {mobileMenuOpen && (
           <div className="fixed inset-0 z-50 lg:hidden flex">
             <div className="fixed inset-0 bg-black/45" onClick={() => setMobileMenuOpen(false)} />
@@ -735,7 +755,6 @@ export default function App() {
           </div>
         )}
 
-        {/* Mobile Bottom Navigation Bar */}
         <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-[#dde2e8] grid grid-cols-5 pb-safe">
           {mobileTabs.map((tabId) => {
             const item = navItems.find((n) => n.id === tabId)!;
@@ -757,7 +776,6 @@ export default function App() {
           })}
         </nav>
 
-        {/* Modals */}
         {showChangePassword && (
           <ChangePasswordModal
             t={t}
