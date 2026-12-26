@@ -11,7 +11,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { Dictionary } from "./i18n";
-import { AppDatabase, GlobalSettings, Lang } from "./types";
+import { AppDatabase, BuildingData, GlobalSettings, Lang } from "./types";
 import { formatMonthLabel } from "./months";
 import { getBuildingDisplayName } from "./useAppStore";
 
@@ -30,6 +30,18 @@ interface SettingsViewProps {
   onSaveOpeningBalances?: (balances: Record<string, number>) => Promise<void> | void;
   onSyncBackup: () => Promise<void> | void;
   onToast: (msg: string) => void;
+}
+
+type BuildingWithOpening = BuildingData & { openingBalance?: number };
+
+function extractOpeningBalance(b: BuildingWithOpening): number {
+  if (Number.isFinite(Number(b.baseOpeningBalance))) {
+    return Number(b.baseOpeningBalance);
+  }
+  if (Number.isFinite(Number(b.openingBalance))) {
+    return Number(b.openingBalance);
+  }
+  return 0;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -59,17 +71,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [syncing, setSyncing] = useState(false);
   const [savingBalances, setSavingBalances] = useState(false);
 
-  // يمنع snapshot متأخر من مسح القيمة بعد الحفظ مباشرة
-  const pendingSavedBalancesRef = useRef<Record<string, number>>({});
-
   const buildingsList = useMemo(() => {
     const raw = db?.buildings;
-    if (!raw) return [];
-    if (Array.isArray(raw)) return raw;
-    return Object.values(raw);
+    if (!raw) return [] as BuildingWithOpening[];
+    if (Array.isArray(raw)) return raw as BuildingWithOpening[];
+    return Object.values(raw) as BuildingWithOpening[];
   }, [db?.buildings]);
 
   const [openingBalances, setOpeningBalances] = useState<Record<string, string>>({});
+  const lastSourceSignatureRef = useRef<string>("");
+  const dirtyBuildingsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     setActiveMonth(safeActiveMonth);
@@ -77,35 +88,39 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setElevatorAlertThreshold(safeThreshold);
   }, [safeActiveMonth, safeStartMonth, safeThreshold]);
 
+  useEffect(() => {
+    const sig = buildingsList
+      .filter((b) => b?.id)
+      .map((b) => `${b.id}:${extractOpeningBalance(b)}`)
+      .join("|");
+
+    if (sig === lastSourceSignatureRef.current) return;
+    lastSourceSignatureRef.current = sig;
+
+    setOpeningBalances((prev) => {
+      const next: Record<string, string> = { ...prev };
+      for (const b of buildingsList) {
+        if (!b?.id) continue;
+        const key = String(b.id);
+        const storeVal = String(extractOpeningBalance(b));
+
+        // إذا كان المستخدم قد عدّل الحقل محلياً ولم يُحفظ بعد، نحافظ على تعديله
+        if (dirtyBuildingsRef.current.has(key) && prev[key] !== undefined) {
+          continue;
+        }
+        next[key] = storeVal;
+      }
+      return next;
+    });
+  }, [buildingsList]);
+
   const canEditBuildingBalance = (buildingId: number): boolean => {
     if (!canEditSettings) return false;
     if (currentRole === "building_head") {
       return assignedBuildingId === buildingId;
     }
-    return true;
+    return currentRole === "tech_coordinator" || currentRole === undefined;
   };
-
-  useEffect(() => {
-    const next: Record<string, string> = {};
-    for (const b of buildingsList) {
-      if (!b?.id) continue;
-      const key = String(b.id);
-      const dbVal = Number((b as { openingBalance?: number }).openingBalance) || 0;
-      const pendingVal = pendingSavedBalancesRef.current[key];
-
-      if (pendingVal !== undefined) {
-        if (dbVal === pendingVal) {
-          delete pendingSavedBalancesRef.current[key];
-          next[key] = String(dbVal);
-        } else {
-          next[key] = String(pendingVal);
-        }
-      } else {
-        next[key] = String(dbVal);
-      }
-    }
-    setOpeningBalances(next);
-  }, [buildingsList]);
 
   const editableBuildingsCount = useMemo(
     () => buildingsList.filter((b) => b?.id && canEditBuildingBalance(b.id)).length,
@@ -132,7 +147,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     for (const b of buildingsList) {
       if (!b?.id || !canEditBuildingBalance(b.id)) continue;
       const key = String(b.id);
-      const parsed = Number(openingBalances[key] ?? 0);
+      const rawInput = openingBalances[key];
+      const parsed = Number(rawInput ?? extractOpeningBalance(b));
       normalized[key] = Number.isFinite(parsed) ? parsed : 0;
     }
 
@@ -146,18 +162,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         } as unknown as Partial<GlobalSettings>);
       }
 
-      pendingSavedBalancesRef.current = {
-        ...pendingSavedBalancesRef.current,
-        ...normalized,
-      };
-
+      // تثبيت القيم المحفوظة في الحقول مباشرة وعدم السماح للقطة متأخرة بتصفيرها
       setOpeningBalances((prev) => {
-        const updated = { ...prev };
-        for (const [id, val] of Object.entries(normalized)) {
-          updated[id] = String(val);
+        const next = { ...prev };
+        for (const [key, val] of Object.entries(normalized)) {
+          next[key] = String(val);
+          dirtyBuildingsRef.current.delete(key);
         }
-        return updated;
+        return next;
       });
+
+      const updatedSig = buildingsList
+        .filter((b) => b?.id)
+        .map((b) => {
+          const key = String(b.id);
+          const val = key in normalized ? normalized[key] : extractOpeningBalance(b);
+          return `${b.id}:${val}`;
+        })
+        .join("|");
+      lastSourceSignatureRef.current = updatedSig;
 
       onToast(
         lang === "ar"
@@ -166,14 +189,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             ? "Solde d'ouverture enregistré"
             : "Opening balance saved"
       );
-    } catch (err) {
-      const msg =
-        err instanceof Error && err.message
-          ? err.message
-          : lang === "ar"
-            ? "تعذر حفظ المبلغ الافتتاحي"
-            : "Failed to save opening balance";
-      onToast(msg);
     } finally {
       setSavingBalances(false);
     }
@@ -185,9 +200,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     try {
       await onSyncBackup();
       onToast("تمت مزامنة البيانات السحابية");
-    } catch (err) {
-      const msg = err instanceof Error && err.message ? err.message : "فشلت المزامنة السحابية";
-      onToast(msg);
     } finally {
       setSyncing(false);
     }
@@ -290,171 +302,4 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <Globe className="w-4 h-4" />
             </div>
             <div>
-              <div className="text-xs font-bold text-slate-900">لغة الواجهة</div>
-              <div className="text-[11px] text-slate-500">
-                تُطبّق فوراً على الاتجاه والنصوص والعملة.
-              </div>
-            </div>
-          </div>
-
-          <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-xl self-start sm:self-auto">
-            {(
-              [
-                ["ar", "العربية"],
-                ["fr", "Français"],
-                ["en", "English"],
-              ] as [Lang, string][]
-            ).map(([code, label]) => (
-              <button
-                key={code}
-                type="button"
-                onClick={() => onChangeLang(code)}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                  lang === code
-                    ? "bg-white text-indigo-700 shadow-2xs ring-1 ring-indigo-500/15"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Save Action */}
-        {canEditSettings && (
-          <div className="pt-4 border-t border-slate-100 flex justify-end">
-            <button
-              type="submit"
-              className="h-10 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-2 transition-colors shadow-xs shadow-indigo-600/20"
-            >
-              <Save className="w-4 h-4" />
-              <span>حفظ الإعدادات</span>
-            </button>
-          </div>
-        )}
-      </form>
-
-      {/* Opening Balances Per Building */}
-      <form
-        onSubmit={handleSaveBalances}
-        className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-4"
-      >
-        <div className="flex items-center gap-2.5">
-          <div className="w-10 h-10 rounded-xl bg-sky-500/10 text-sky-700 flex items-center justify-center shrink-0">
-            <Building2 className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-sm font-bold text-slate-900">
-              المبلغ الافتتاحي لكل عمارة (دج)
-            </h2>
-            <p className="text-xs text-slate-500">
-              {currentRole === "building_head"
-                ? "يمكنك تعديل المبلغ الافتتاحي للعمارة المسندة إليك فقط."
-                : "يُضاف إلى إجمالي المساهمات عند احتساب الرصيد المتاح في الصندوق وإشعارات واتساب."}
-            </p>
-          </div>
-        </div>
-
-        {buildingsList.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {buildingsList.map((b) => {
-              const key = String(b.id);
-              const label = getBuildingDisplayName(b.id, lang);
-              const editable = canEditBuildingBalance(b.id);
-              return (
-                <div
-                  key={b.id}
-                  className={`rounded-xl border p-3 space-y-1.5 ${
-                    editable
-                      ? "border-sky-200/90 bg-sky-50/30"
-                      : "border-slate-200/80 bg-slate-50/70"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="block text-xs font-semibold text-slate-800">{label}</label>
-                    {!editable && (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-500">
-                        <Lock className="w-3 h-3" />
-                        <span>{lang === "ar" ? "مقفل" : "Locked"}</span>
-                      </span>
-                    )}
-                  </div>
-                  <input
-                    type="number"
-                    step="any"
-                    dir="ltr"
-                    value={openingBalances[key] ?? "0"}
-                    disabled={!editable}
-                    onChange={(e) =>
-                      setOpeningBalances((prev) => ({
-                        ...prev,
-                        [key]: e.target.value,
-                      }))
-                    }
-                    className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white disabled:bg-slate-100 disabled:text-slate-500 text-sm font-mono tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500"
-                  />
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="text-xs text-slate-500">لا توجد عمارات متاحة حالياً.</div>
-        )}
-
-        {editableBuildingsCount > 0 && buildingsList.length > 0 && (
-          <div className="pt-2 flex justify-end">
-            <button
-              type="submit"
-              disabled={savingBalances}
-              className="h-10 px-5 rounded-xl bg-sky-700 hover:bg-sky-800 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-2 transition-colors"
-            >
-              <Save className="w-4 h-4" />
-              <span>{savingBalances ? "جاري الحفظ..." : "حفظ المبالغ الافتتاحية"}</span>
-            </button>
-          </div>
-        )}
-      </form>
-
-      {/* Cloud Sync Card */}
-      <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-xl bg-indigo-500/10 text-indigo-700 flex items-center justify-center shrink-0">
-              <Cloud className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">المزامنة السحابية</h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                العمليات المعلقة:{" "}
-                <span className="font-mono tabular-nums font-semibold text-slate-800">
-                  {queueCount}
-                </span>
-                {db?.lastCloudSyncAt ? (
-                  <>
-                    {" · "}آخر مزامنة:{" "}
-                    <span className="font-mono tabular-nums text-slate-700">
-                      {db.lastCloudSyncAt}
-                    </span>
-                  </>
-                ) : (
-                  " · لم تتم المزامنة بعد"
-                )}
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleSync}
-            disabled={!canSync || syncing}
-            className="h-10 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-2 transition-colors shadow-xs shadow-indigo-600/20 self-start sm:self-auto"
-          >
-            <RefreshCw className={`w-4 h-4 ${syncing ? "animate-spin" : ""}`} />
-            <span>{syncing ? "جاري المزامنة..." : "مزامنة الآن"}</span>
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-};
+              <div className="text-xs font-bold text-slate
