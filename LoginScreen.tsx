@@ -64,6 +64,34 @@ function getRoleIcon(accountId: AccountId) {
   return Building2;
 }
 
+const AppBrandIcon: React.FC<{
+  alt: string;
+  wrapperClassName: string;
+  imgClassName: string;
+  fallbackIconClassName: string;
+}> = ({ alt, wrapperClassName, imgClassName, fallbackIconClassName }) => {
+  const [failed, setFailed] = useState(false);
+
+  if (failed) {
+    return (
+      <div className={wrapperClassName}>
+        <Building2 className={fallbackIconClassName} />
+      </div>
+    );
+  }
+
+  return (
+    <div className={wrapperClassName}>
+      <img
+        src="/icon.svg"
+        alt={alt}
+        className={imgClassName}
+        onError={() => setFailed(true)}
+      />
+    </div>
+  );
+};
+
 export const LoginScreen: React.FC<LoginScreenProps> = ({
   t,
   lang,
@@ -180,20 +208,28 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       {/* Top Bar */}
       <header className="w-full max-w-md mx-auto px-4 pt-4 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <img src="/icon.svg" alt={t.appName} className="w-8 h-8 rounded-lg" />
+          <AppBrandIcon
+            alt={t.appName}
+            wrapperClassName="w-8 h-8 rounded-lg bg-[#0f2942] flex items-center justify-center shrink-0"
+            imgClassName="w-8 h-8 rounded-lg"
+            fallbackIconClassName="w-4 h-4 text-[#e5c16a]"
+          />
           <span className="font-bold text-sm text-[#0f2942]">{t.appName}</span>
         </div>
         <PWAInstallButton t={t} variant="light" />
       </header>
 
-      <main className="flex-1 flex flex-col items-center justify-center px-4 py-6">
+      <main className="flex-1 flex flex-col items-center justify-center px-4 py-6 pb-24">
         {!showLoginForm ? (
           /* ===================== الخطوة 1: شاشة اختيار الدور / العمارة ===================== */
           <div className="w-full max-w-md space-y-5">
             <div className="text-center space-y-2">
-              <div className="w-16 h-16 mx-auto rounded-2xl bg-[#0f2942] shadow-md flex items-center justify-center p-2">
-                <img src="/icon.svg" alt={t.appName} className="w-12 h-12 rounded-xl" />
-              </div>
+              <AppBrandIcon
+                alt={t.appName}
+                wrapperClassName="w-16 h-16 mx-auto rounded-2xl bg-[#0f2942] shadow-md flex items-center justify-center p-2"
+                imgClassName="w-12 h-12 rounded-xl"
+                fallbackIconClassName="w-8 h-8 text-[#e5c16a]"
+              />
               <h1 className="text-xl font-bold text-[#0f2942]">
                 {lang === "ar"
                   ? "منصة صناديق العمارات"
@@ -266,7 +302,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </div>
 
             {/* أزرار تبديل اللغة في الأسفل */}
-            <div className="flex items-center justify-center gap-2 pt-2">
+            <div className="flex items-center justify-center gap-2 pt-2 pb-4">
               {(["ar", "fr", "en"] as Lang[]).map((code) => (
                 <button
                   key={code}
@@ -304,9 +340,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
             <div className="p-6 space-y-5">
               <div className="text-center space-y-2">
-                <div className="w-14 h-14 mx-auto rounded-2xl bg-[#0f2942] flex items-center justify-center shadow-sm">
-                  <img src="/icon.svg" alt={t.appName} className="w-10 h-10 rounded-lg" />
-                </div>
+                <AppBrandIcon
+                  alt={t.appName}
+                  wrapperClassName="w-14 h-14 mx-auto rounded-2xl bg-[#0f2942] flex items-center justify-center shadow-sm"
+                  imgClassName="w-10 h-10 rounded-lg"
+                  fallbackIconClassName="w-7 h-7 text-[#e5c16a]"
+                />
                 <h2 className="text-lg font-bold text-[#0f2942]">
                   {lang === "ar"
                     ? `تسجيل الدخول - ${getAccountLabel(activeAccountId, lang)}`
