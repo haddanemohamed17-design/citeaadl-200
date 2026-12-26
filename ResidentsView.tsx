@@ -18,7 +18,6 @@ import {
   ReceiptRecord,
 } from "./types";
 import { formatCurrency, getMonthLabel } from "./months";
-import { computeApartmentArrears } from "./finance";
 
 interface ResidentsViewProps {
   t: Dictionary;
@@ -72,6 +71,25 @@ function buildMonthsForYear(year: string): string[] {
   });
 }
 
+function getLocalArrears(
+  apt: ApartmentRecord,
+  activeMonth: string,
+  settings: GlobalSettings
+): { unpaidMonths: string[]; alertCount: number; totalDue: number } {
+  if (apt.status !== "active") {
+    return { unpaidMonths: [], alertCount: 0, totalDue: 0 };
+  }
+
+  const start = settings.startMonth || `${activeMonth.slice(0, 4)}-01`;
+  const allYearMonths = buildMonthsForYear(activeMonth.slice(0, 4) || "2026");
+  const candidateMonths = allYearMonths.filter((m) => m >= start && m <= activeMonth);
+  const unpaidMonths = candidateMonths.filter((m) => !apt.payments?.[m]);
+  const alertCount = unpaidMonths.length;
+  const totalDue = alertCount * (settings.monthlyFee || 0);
+
+  return { unpaidMonths, alertCount, totalDue };
+}
+
 export const ResidentsView: React.FC<ResidentsViewProps> = ({
   t,
   lang,
@@ -106,6 +124,16 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
     () => buildMonthsForYear(settings.activeMonth.slice(0, 4) || "2026"),
     [settings.activeMonth]
   );
+
+  const openPayModal = (apt: ApartmentRecord) => {
+    const arrears = getLocalArrears(apt, settings.activeMonth, settings);
+    const defaultMonths =
+      arrears.unpaidMonths.length > 0 ? [arrears.unpaidMonths[0]] : [settings.activeMonth];
+    setPayApt(apt);
+    setSelectedMonths(defaultMonths);
+    setMethod("cash");
+    setNote("");
+  };
 
   useEffect(() => {
     if (!preselectedAptForPayment) return;
@@ -157,16 +185,6 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
 
     onToast(`تم حفظ بيانات الوحدة ${editingApt.number}`);
     setEditingApt(null);
-  };
-
-  const openPayModal = (apt: ApartmentRecord) => {
-    const arrears = computeApartmentArrears(apt, settings.activeMonth, settings);
-    const defaultMonths =
-      arrears.unpaidMonths.length > 0 ? [arrears.unpaidMonths[0]] : [settings.activeMonth];
-    setPayApt(apt);
-    setSelectedMonths(defaultMonths);
-    setMethod("cash");
-    setNote("");
   };
 
   const togglePayMonth = (m: string) => {
@@ -268,7 +286,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
       {/* Apartments List */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {filteredApartments.map((apt) => {
-          const arrears = computeApartmentArrears(apt, settings.activeMonth, settings);
+          const arrears = getLocalArrears(apt, settings.activeMonth, settings);
           const displayMonths = settings.showAllMonths ? months : months.slice(0, 6);
 
           return (
