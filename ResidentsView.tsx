@@ -17,7 +17,7 @@ import {
   PaymentMethod,
   ReceiptRecord,
 } from "./types";
-import { formatCurrency, getMonthLabel } from "./months";
+import { formatCurrency } from "./months";
 
 interface ResidentsViewProps {
   t: Dictionary;
@@ -62,6 +62,31 @@ const STATUS_LABELS: Record<ApartmentStatus, string> = {
   exempt: "إعفاء مؤقت من المساهمة",
   vacant: "شغور مؤقت",
 };
+
+const MONTH_NAMES_AR = [
+  "جانفي",
+  "فيفري",
+  "مارس",
+  "أفريل",
+  "ماي",
+  "جوان",
+  "جويلية",
+  "أوت",
+  "سبتمبر",
+  "أكتوبر",
+  "نوفمبر",
+  "ديسمبر",
+];
+
+function formatMonthLabel(monthKey: string, lang: Lang): string {
+  const parts = monthKey.split("-");
+  const year = parts[0] || "2026";
+  const idx = Math.max(0, Math.min(11, Number(parts[1] || "1") - 1));
+  if (lang === "ar") {
+    return `${MONTH_NAMES_AR[idx]} ${year}`;
+  }
+  return monthKey;
+}
 
 function buildMonthsForYear(year: string): string[] {
   const safeYear = /^\d{4}$/.test(year) ? year : "2026";
@@ -533,7 +558,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                           : "bg-slate-50 text-slate-700 border-slate-200"
                     }`}
                   >
-                    {getMonthLabel(m, lang)}
+                    {formatMonthLabel(m, lang)}
                   </button>
                 );
               })}
