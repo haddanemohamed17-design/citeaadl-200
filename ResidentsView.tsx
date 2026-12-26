@@ -51,7 +51,7 @@ type ExemptionReasonKind =
   | "other_case";
 
 const EXEMPTION_REASON_LABELS: Record<ExemptionReasonKind, string> = {
-  vacant_unit: "شغور مؤقت للوحدة السكنية",
+  vacant_unit: "شغور مؤقت للشقة",
   non_payment: "تعذّر المساهمة الحالية",
   personal_circumstances: "ظروف اجتماعية أو صحية مبرّرة",
   other_case: "حالة استثنائية بقرار المكتب",
@@ -78,22 +78,40 @@ const MONTH_NAMES_AR = [
   "ديسمبر",
 ];
 
+const MONTH_NAMES_FR = [
+  "Jan",
+  "Fév",
+  "Mar",
+  "Avr",
+  "Mai",
+  "Juin",
+  "Juil",
+  "Août",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Déc",
+];
+
 function formatMonthLabel(monthKey: string, lang: Lang): string {
-  const parts = monthKey.split("-");
-  const year = parts[0] || "2026";
-  const idx = Math.max(0, Math.min(11, Number(parts[1] || "1") - 1));
-  if (lang === "ar") {
-    return `${MONTH_NAMES_AR[idx]} ${year}`;
-  }
+  const [year = "2026", mm = "01"] = monthKey.split("-");
+  const idx = Math.max(0, Math.min(11, Number(mm) - 1));
+  if (lang === "ar") return `${MONTH_NAMES_AR[idx]} ${year}`;
+  if (lang === "fr") return `${MONTH_NAMES_FR[idx]} ${year}`;
   return monthKey;
 }
 
-function buildMonthsForYear(year: string): string[] {
-  const safeYear = /^\d{4}$/.test(year) ? year : "2026";
-  return Array.from({ length: 12 }, (_, idx) => {
+function buildMonthsList(settings: GlobalSettings): string[] {
+  const active = settings.activeMonth || "2026-12";
+  const year = active.slice(0, 4) || "2026";
+  const start = settings.startMonth || `${year}-01`;
+  const allYear = Array.from({ length: 12 }, (_, idx) => {
     const mm = String(idx + 1).padStart(2, "0");
-    return `${safeYear}-${mm}`;
+    return `${year}-${mm}`;
   });
+  if (settings.showAllMonths) return allYear;
+  const scoped = allYear.filter((m) => m >= start && m <= active);
+  return scoped.length > 0 ? scoped : allYear.slice(0, 6);
 }
 
 function getLocalArrears(
@@ -104,15 +122,20 @@ function getLocalArrears(
   if (apt.status !== "active") {
     return { unpaidMonths: [], alertCount: 0, totalDue: 0 };
   }
-
-  const start = settings.startMonth || `${activeMonth.slice(0, 4)}-01`;
-  const allYearMonths = buildMonthsForYear(activeMonth.slice(0, 4) || "2026");
-  const candidateMonths = allYearMonths.filter((m) => m >= start && m <= activeMonth);
+  const year = activeMonth.slice(0, 4) || "2026";
+  const start = settings.startMonth || `${year}-01`;
+  const allYear = Array.from({ length: 12 }, (_, idx) => {
+    const mm = String(idx + 1).padStart(2, "0");
+    return `${year}-${mm}`;
+  });
+  const candidateMonths = allYear.filter((m) => m >= start && m <= activeMonth);
   const unpaidMonths = candidateMonths.filter((m) => !apt.payments?.[m]);
   const alertCount = unpaidMonths.length;
-  const totalDue = alertCount * (settings.monthlyFee || 0);
-
-  return { unpaidMonths, alertCount, totalDue };
+  return {
+    unpaidMonths,
+    alertCount,
+    totalDue: alertCount * (settings.monthlyFee || 0),
+  };
 }
 
 export const ResidentsView: React.FC<ResidentsViewProps> = ({
@@ -132,6 +155,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
 }) => {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | ApartmentStatus>("all");
+
   const [editingApt, setEditingApt] = useState<ApartmentRecord | null>(null);
   const [editName, setEditName] = useState("");
   const [editPhone, setEditPhone] = useState("");
@@ -145,15 +169,20 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
   const [method, setMethod] = useState<PaymentMethod>("cash");
   const [note, setNote] = useState("");
 
-  const months = useMemo(
-    () => buildMonthsForYear(settings.activeMonth.slice(0, 4) || "2026"),
-    [settings.activeMonth]
-  );
+  const months = useMemo(() => buildMonthsList(settings), [settings]);
+  const modalMonths = useMemo(() => {
+    const year = (settings.activeMonth || "2026-12").slice(0, 4) || "2026";
+    return Array.from({ length: 12 }, (_, idx) => `${year}-${String(idx + 1).padStart(2, "0")}`);
+  }, [settings.activeMonth]);
 
-  const openPayModal = (apt: ApartmentRecord) => {
+  const openPayModal = (apt: ApartmentRecord, initialMonths?: string[]) => {
     const arrears = getLocalArrears(apt, settings.activeMonth, settings);
     const defaultMonths =
-      arrears.unpaidMonths.length > 0 ? [arrears.unpaidMonths[0]] : [settings.activeMonth];
+      initialMonths && initialMonths.length > 0
+        ? initialMonths
+        : arrears.unpaidMonths.length > 0
+          ? [arrears.unpaidMonths[0]]
+          : [settings.activeMonth];
     setPayApt(apt);
     setSelectedMonths(defaultMonths);
     setMethod("cash");
@@ -208,7 +237,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
       exemptReason: finalExemptReason,
     });
 
-    onToast(`تم حفظ بيانات الوحدة ${editingApt.number}`);
+    onToast(`تم حفظ بيانات الشقة ${editingApt.number}`);
     setEditingApt(null);
   };
 
@@ -256,7 +285,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
               {t.nav.residents} · {building.nameAr}
             </h1>
             <p className="text-xs text-[#64748b] mt-0.5">
-              إدارة السكان، حالة الإعفاء المؤقت من المساهمة، وتسجيل الدفعات
+              متابعة الدفع وعدم الدفع حسب الأشهر، وحالة الإعفاء المؤقت للشقق
             </p>
           </div>
 
@@ -286,7 +315,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="بحث برقم الوحدة، الاسم، الهاتف، أو سبب الإعفاء..."
+              placeholder="بحث برقم الشقة، الاسم، الهاتف، أو سبب الإعفاء..."
               className="w-full h-9 ps-9 pe-3 rounded-lg border border-[#d1d7df] text-xs"
             />
           </div>
@@ -312,7 +341,6 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {filteredApartments.map((apt) => {
           const arrears = getLocalArrears(apt, settings.activeMonth, settings);
-          const displayMonths = settings.showAllMonths ? months : months.slice(0, 6);
 
           return (
             <div
@@ -321,9 +349,9 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono font-bold text-sm text-[#0f2942]">
-                      وحدة {apt.number}
+                      الشقة {apt.number}
                     </span>
                     <span
                       className={`text-[11px] px-2 py-0.5 rounded-full font-semibold ${
@@ -348,7 +376,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                   )}
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 shrink-0">
                   {canEditResidents && (
                     <button
                       type="button"
@@ -373,30 +401,46 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
               </div>
 
               {apt.status === "active" && (
-                <>
-                  <div className="flex flex-wrap gap-1">
-                    {displayMonths.map((m) => {
+                <div className="space-y-2 pt-1 border-t border-slate-100">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-slate-500">حالة الأشهر (انقر على شهر غير مدفوع للدفع):</span>
+                    {arrears.alertCount > 0 ? (
+                      <span className="text-amber-800 font-semibold">
+                        غير مدفوع: {arrears.alertCount} شهر ({formatCurrency(arrears.totalDue, lang)})
+                      </span>
+                    ) : (
+                      <span className="text-emerald-700 font-semibold">منتظم بالكامل</span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                    {months.map((m) => {
                       const paid = Boolean(apt.payments?.[m]);
+                      const clickable = canRecordPayments && !paid;
                       return (
-                        <span
+                        <button
                           key={m}
-                          className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
+                          type="button"
+                          disabled={!clickable}
+                          onClick={() => clickable && openPayModal(apt, [m])}
+                          title={paid ? `${m}: مدفوع` : `${m}: غير مدفوع`}
+                          className={`px-1.5 py-1.5 rounded-md border text-[10px] font-mono font-semibold text-center transition-colors ${
                             paid
-                              ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
-                              : "bg-slate-50 text-slate-500 border border-slate-200"
+                              ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                              : clickable
+                                ? "bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100 cursor-pointer"
+                                : "bg-slate-50 text-slate-500 border-slate-200"
                           }`}
                         >
-                          {m.slice(5)}
-                        </span>
+                          <div>{m.slice(5)}</div>
+                          <div className="text-[9px] font-sans font-normal">
+                            {paid ? "مدفوع" : "غير مدفوع"}
+                          </div>
+                        </button>
                       );
                     })}
                   </div>
-                  {arrears.alertCount > 0 && (
-                    <div className="text-[11px] text-amber-800 font-medium">
-                      متأخرات: {arrears.alertCount} شهر ({formatCurrency(arrears.totalDue, lang)})
-                    </div>
-                  )}
-                </>
+                </div>
               )}
             </div>
           );
@@ -416,7 +460,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
           >
             <div className="flex items-center justify-between border-b pb-2.5">
               <h2 className="text-sm font-bold text-[#0f2942]">
-                تعديل الوحدة {editingApt.number} وحالة الإعفاء
+                تعديل الشقة {editingApt.number} وحالة الإعفاء
               </h2>
               <button
                 type="button"
@@ -457,7 +501,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                 >
                   <option value="active">منتظم / نشط</option>
                   <option value="exempt">إعفاء مؤقت من المساهمة</option>
-                  <option value="vacant">شغور مؤقت للوحدة السكنية</option>
+                  <option value="vacant">شغور مؤقت للشقة</option>
                 </select>
               </div>
 
@@ -529,7 +573,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
           >
             <div className="flex items-center justify-between border-b pb-2.5">
               <h2 className="text-sm font-bold text-[#0f2942]">
-                تسجيل دفعة · وحدة {payApt.number}
+                تسجيل دفعة · الشقة {payApt.number}
               </h2>
               <button
                 type="button"
@@ -541,7 +585,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
             </div>
 
             <div className="grid grid-cols-3 gap-1.5 text-xs">
-              {months.map((m) => {
+              {modalMonths.map((m) => {
                 const alreadyPaid = Boolean(payApt.payments?.[m]);
                 const active = selectedMonths.includes(m);
                 return (
