@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
+  Building2,
   Calendar,
   Cloud,
   Gauge,
@@ -12,6 +13,7 @@ import {
 import { Dictionary } from "./i18n";
 import { AppDatabase, GlobalSettings, Lang } from "./types";
 import { formatMonthLabel } from "./months";
+import { getBuildingDisplayName } from "./useAppStore";
 
 interface SettingsViewProps {
   t: Dictionary;
@@ -23,6 +25,7 @@ interface SettingsViewProps {
   canSync?: boolean;
   onChangeLang: (lang: Lang) => void;
   onSaveSettings: (patch: Partial<GlobalSettings>) => void;
+  onSaveOpeningBalances?: (balances: Record<string, number>) => Promise<void> | void;
   onSyncBackup: () => Promise<void> | void;
   onToast: (msg: string) => void;
 }
@@ -37,32 +40,88 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   canSync = true,
   onChangeLang,
   onSaveSettings,
+  onSaveOpeningBalances,
   onSyncBackup,
   onToast,
 }) => {
-  const [activeMonth, setActiveMonth] = useState(settings.activeMonth);
-  const [startMonth, setStartMonth] = useState(settings.startMonth || settings.activeMonth);
-  const [elevatorAlertThreshold, setElevatorAlertThreshold] = useState(
-    settings.elevatorAlertThreshold ?? 3
-  );
+  const safeSettings = settings ?? ({} as GlobalSettings);
+  const safeActiveMonth = safeSettings.activeMonth || "2026-12";
+  const safeStartMonth = safeSettings.startMonth || safeActiveMonth;
+  const safeThreshold = safeSettings.elevatorAlertThreshold ?? 3;
+
+  const [activeMonth, setActiveMonth] = useState(safeActiveMonth);
+  const [startMonth, setStartMonth] = useState(safeStartMonth);
+  const [elevatorAlertThreshold, setElevatorAlertThreshold] = useState(safeThreshold);
   const [syncing, setSyncing] = useState(false);
+  const [savingBalances, setSavingBalances] = useState(false);
+
+  const buildingsList = useMemo(() => {
+    const raw = db?.buildings;
+    if (!raw) return [];
+    if (Array.isArray(raw)) return raw;
+    return Object.values(raw);
+  }, [db?.buildings]);
+
+  const [openingBalances, setOpeningBalances] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    setActiveMonth(settings.activeMonth);
-    setStartMonth(settings.startMonth || settings.activeMonth);
-    setElevatorAlertThreshold(settings.elevatorAlertThreshold ?? 3);
-  }, [settings.activeMonth, settings.startMonth, settings.elevatorAlertThreshold]);
+    setActiveMonth(safeActiveMonth);
+    setStartMonth(safeStartMonth);
+    setElevatorAlertThreshold(safeThreshold);
+  }, [safeActiveMonth, safeStartMonth, safeThreshold]);
+
+  useEffect(() => {
+    const next: Record<string, string> = {};
+    for (const b of buildingsList) {
+      if (!b?.id) continue;
+      const val = Number((b as { openingBalance?: number }).openingBalance) || 0;
+      next[b.id] = String(val);
+    }
+    setOpeningBalances(next);
+  }, [buildingsList]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canEditSettings) return;
     const threshold = Math.max(1, Math.min(24, Number(elevatorAlertThreshold) || 3));
     onSaveSettings({
-      activeMonth,
-      startMonth,
+      activeMonth: activeMonth || safeActiveMonth,
+      startMonth: startMonth || activeMonth || safeActiveMonth,
       elevatorAlertThreshold: threshold,
     });
-    onToast(t.settings.savedToast);
+    onToast(t?.settings?.savedToast || "تم حفظ الإعدادات");
+  };
+
+  const handleSaveBalances = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canEditSettings || savingBalances) return;
+
+    const normalized: Record<string, number> = {};
+    for (const b of buildingsList) {
+      if (!b?.id) continue;
+      const parsed = Number(openingBalances[b.id] ?? 0);
+      normalized[b.id] = Number.isFinite(parsed) ? parsed : 0;
+    }
+
+    setSavingBalances(true);
+    try {
+      if (onSaveOpeningBalances) {
+        await onSaveOpeningBalances(normalized);
+      } else {
+        onSaveSettings({
+          buildingOpeningBalances: normalized,
+        } as unknown as Partial<GlobalSettings>);
+      }
+      onToast(
+        lang === "ar"
+          ? "تم حفظ المبالغ الافتتاحية للعمارات"
+          : lang === "fr"
+            ? "Soldes d'ouverture enregistrés"
+            : "Opening balances saved"
+      );
+    } finally {
+      setSavingBalances(false);
+    }
   };
 
   const handleSync = async () => {
@@ -76,24 +135,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   };
 
+  const formattedActiveMonth = useMemo(() => {
+    try {
+      return formatMonthLabel(safeActiveMonth, lang);
+    } catch {
+      return safeActiveMonth;
+    }
+  }, [safeActiveMonth, lang]);
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-24">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
           <div className="inline-flex items-center gap-2 text-[11px] font-semibold text-indigo-700 bg-indigo-500/10 px-2.5 py-1 rounded-full mb-2">
             <ShieldCheck className="w-3.5 h-3.5" />
-            <span>{db.projectId ?? "citeaadl-200"}</span>
+            <span>{db?.projectId ?? "citeaadl-200"}</span>
             <span className="text-indigo-300">·</span>
-            <span className="font-mono tabular-nums">
-              {formatMonthLabel(settings.activeMonth, lang)}
-            </span>
+            <span className="font-mono tabular-nums">{formattedActiveMonth}</span>
           </div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-            {t.nav.settings}
+            {t?.nav?.settings ?? "الإعدادات"}
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            إدارة الفترة المحاسبية، عتبة تنبيه المصعد، اللغة، وحالة المزامنة.
+            إدارة الفترة المحاسبية، المبالغ الافتتاحية للعمارات، عتبة تنبيه المصعد، اللغة، وحالة المزامنة.
           </p>
         </div>
       </div>
@@ -212,6 +277,71 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         )}
       </form>
 
+      {/* Opening Balances Per Building */}
+      <form
+        onSubmit={handleSaveBalances}
+        className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-4"
+      >
+        <div className="flex items-center gap-2.5">
+          <div className="w-10 h-10 rounded-xl bg-sky-500/10 text-sky-700 flex items-center justify-center shrink-0">
+            <Building2 className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">
+              المبلغ الافتتاحي لكل عمارة (دج)
+            </h2>
+            <p className="text-xs text-slate-500">
+              يُضاف إلى إجمالي المساهمات عند احتساب الرصيد المتاح في الصندوق وإشعارات واتساب.
+            </p>
+          </div>
+        </div>
+
+        {buildingsList.length > 0 ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {buildingsList.map((b) => {
+              const label = getBuildingDisplayName(b.id, lang);
+              return (
+                <div
+                  key={b.id}
+                  className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3 space-y-1.5"
+                >
+                  <label className="block text-xs font-semibold text-slate-800">{label}</label>
+                  <input
+                    type="number"
+                    step="any"
+                    dir="ltr"
+                    value={openingBalances[b.id] ?? "0"}
+                    disabled={!canEditSettings}
+                    onChange={(e) =>
+                      setOpeningBalances((prev) => ({
+                        ...prev,
+                        [b.id]: e.target.value,
+                      }))
+                    }
+                    className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white disabled:bg-slate-100 text-sm font-mono tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500"
+                  />
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="text-xs text-slate-500">لا توجد عمارات متاحة حالياً.</div>
+        )}
+
+        {canEditSettings && buildingsList.length > 0 && (
+          <div className="pt-2 flex justify-end">
+            <button
+              type="submit"
+              disabled={savingBalances}
+              className="h-10 px-5 rounded-xl bg-sky-700 hover:bg-sky-800 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-2 transition-colors"
+            >
+              <Save className="w-4 h-4" />
+              <span>{savingBalances ? "جاري الحفظ..." : "حفظ المبالغ الافتتاحية"}</span>
+            </button>
+          </div>
+        )}
+      </form>
+
       {/* Cloud Sync Card */}
       <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -226,7 +356,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <span className="font-mono tabular-nums font-semibold text-slate-800">
                   {queueCount}
                 </span>
-                {db.lastCloudSyncAt ? (
+                {db?.lastCloudSyncAt ? (
                   <>
                     {" · "}آخر مزامنة:{" "}
                     <span className="font-mono tabular-nums text-slate-700">
