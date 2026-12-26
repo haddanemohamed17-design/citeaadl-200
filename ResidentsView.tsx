@@ -1,59 +1,76 @@
-import React, { useMemo, useState } from "react";
-import { CalendarDays, Check, CreditCard, Edit3, Search, X } from "lucide-react";
-import { Dictionary } from "./i18n";
-import { getBuildingDisplayName } from "./useAppStore";
+import React, { useEffect, useMemo, useState } from "react";
 import {
-  Apartment,
+  CheckCircle2,
+  CreditCard,
+  Search,
+  ShieldCheck,
+  UserCheck,
+  X,
+} from "lucide-react";
+import { Dictionary } from "./i18n";
+import {
+  ApartmentRecord,
+  ApartmentStatus,
   BuildingData,
-  BuildingId,
   GlobalSettings,
   Lang,
+  PaymentMethod,
   ReceiptRecord,
 } from "./types";
-import {
-  buildPaidMonthsIndex,
-  buildPaymentAllocation,
-  computeBuildingArrears,
-} from "./finance";
-import {
-  formatCurrency,
-  formatMonthLabel,
-  listYearMonths,
-  parseYearMonth,
-} from "./months";
+import { formatCurrency, getMonthLabel, getMonthsForYear } from "./months";
+import { computeApartmentArrears } from "./finance";
 
 interface ResidentsViewProps {
   t: Dictionary;
   lang: Lang;
   building: BuildingData;
   settings: GlobalSettings;
-  canEditResidents?: boolean;
-  canRecordPayments?: boolean;
-  preselectedAptForPayment?: number | null;
-  onClearPreselectedApt?: () => void;
+  canEditResidents: boolean;
+  canRecordPayments: boolean;
+  preselectedAptForPayment: number | null;
+  onClearPreselectedApt: () => void;
   onToggleShowAllMonths: (val: boolean) => void;
-  onUpdateApartment: (buildingId: BuildingId, aptNumber: number, patch: Partial<Apartment>) => void;
-  onRecordPayment: (params: {
-    buildingId: BuildingId;
+  onUpdateApartment: (
+    aptNumber: number,
+    patch: Partial<Pick<ApartmentRecord, "residentName" | "phone" | "status" | "exemptReason">>
+  ) => void;
+  onRecordPayment: (input: {
     apartmentNumber: number;
-    fromMonth: string;
-    toMonth: string;
-    paymentMethod: "cash" | "baridimob" | "transfer";
-    note: string;
-  }) => ReceiptRecord | null;
+    months: string[];
+    amount: number;
+    method: PaymentMethod;
+    note?: string;
+  }) => { ok: boolean; error?: string; receipt?: ReceiptRecord };
   onReceiptIssued: (receipt: ReceiptRecord) => void;
   onToast: (msg: string) => void;
 }
 
-type ResidentFilter = "all" | "paid" | "unpaid" | "arrears";
+type ExemptionReasonKind =
+  | "vacant_unit"
+  | "non_payment"
+  | "personal_circumstances"
+  | "other_case";
+
+const EXEMPTION_REASON_LABELS: Record<ExemptionReasonKind, string> = {
+  vacant_unit: "شغور مؤقت للوحدة السكنية",
+  non_payment: "تعذّر المساهمة الحالية",
+  personal_circumstances: "ظروف اجتماعية أو صحية مبرّرة",
+  other_case: "حالة استثنائية بقرار المكتب",
+};
+
+const STATUS_LABELS: Record<ApartmentStatus, string> = {
+  active: "منتظم / نشط",
+  exempt: "إعفاء مؤقت من المساهمة",
+  vacant: "شغور مؤقت",
+};
 
 export const ResidentsView: React.FC<ResidentsViewProps> = ({
   t,
   lang,
   building,
   settings,
-  canEditResidents = true,
-  canRecordPayments = true,
+  canEditResidents,
+  canRecordPayments,
   preselectedAptForPayment,
   onClearPreselectedApt,
   onToggleShowAllMonths,
@@ -62,595 +79,483 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
   onReceiptIssued,
   onToast,
 }) => {
-  const apartments = Array.isArray(building?.apartments) ? building.apartments : [];
-
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<ResidentFilter>("all");
-  const [editingApt, setEditingApt] = useState<Apartment | null>(null);
+  const [statusFilter, setStatusFilter] = useState<"all" | ApartmentStatus>("all");
+  const [editingApt, setEditingApt] = useState<ApartmentRecord | null>(null);
   const [editName, setEditName] = useState("");
   const [editPhone, setEditPhone] = useState("");
-  const [editNotes, setEditNotes] = useState("");
+  const [editStatus, setEditStatus] = useState<ApartmentStatus>("active");
+  const [editReasonKind, setEditReasonKind] =
+    useState<ExemptionReasonKind>("personal_circumstances");
+  const [editReasonNote, setEditReasonNote] = useState("");
 
-  const [payingApt, setPayingApt] = useState<Apartment | null>(() =>
-    preselectedAptForPayment
-      ? apartments.find((a) => a.number === preselectedAptForPayment) || null
-      : null
-  );
-  const [fromMonth, setFromMonth] = useState(settings.activeMonth);
-  const [toMonth, setToMonth] = useState(settings.activeMonth);
-  const [paymentMethod, setPaymentMethod] = useState<"cash" | "baridimob" | "transfer">("cash");
+  const [payApt, setPayApt] = useState<ApartmentRecord | null>(null);
+  const [selectedMonths, setSelectedMonths] = useState<string[]>([]);
+  const [method, setMethod] = useState<PaymentMethod>("cash");
   const [note, setNote] = useState("");
 
-  React.useEffect(() => {
-    if (preselectedAptForPayment) {
-      const target = apartments.find((a) => a.number === preselectedAptForPayment);
-      if (target && canRecordPayments) {
-        setPayingApt(target);
-        setFromMonth(settings.activeMonth);
-        setToMonth(settings.activeMonth);
-        setNote("");
-      }
-      onClearPreselectedApt?.();
+  const months = useMemo(
+    () => getMonthsForYear(settings.activeMonth.slice(0, 4) || "2026"),
+    [settings.activeMonth]
+  );
+
+  useEffect(() => {
+    if (!preselectedAptForPayment) return;
+    const found = building.apartments.find((a) => a.number === preselectedAptForPayment);
+    if (found && found.status === "active") {
+      openPayModal(found);
     }
-  }, [
-    preselectedAptForPayment,
-    apartments,
-    settings.activeMonth,
-    onClearPreselectedApt,
-    canRecordPayments,
-  ]);
-
-  const paidIndex = useMemo(() => buildPaidMonthsIndex(building), [building]);
-  const arrearsMap = useMemo(() => {
-    const res = computeBuildingArrears(building, settings.activeMonth, settings);
-    const map = new Map<number, number>();
-    res.items.forEach((x) => map.set(x.apartment.number, x.consecutiveUnpaidMonths));
-    return map;
-  }, [building, settings]);
-
-  const activeYear = parseYearMonth(settings.activeMonth).year;
-  const yearMonths = useMemo(() => listYearMonths(activeYear), [activeYear]);
+    onClearPreselectedApt();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preselectedAptForPayment, building.apartments]);
 
   const filteredApartments = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return apartments.filter((apt) => {
-      const paidSet = paidIndex.get(apt.number) || new Set<string>();
-      const isPaid = paidSet.has(settings.activeMonth);
-      const streak = arrearsMap.get(apt.number) || 0;
-
-      if (filter === "paid" && !isPaid) return false;
-      if (filter === "unpaid" && isPaid) return false;
-      if (filter === "arrears" && streak < settings.elevatorAlertThreshold) return false;
-
+    return building.apartments.filter((apt) => {
+      if (statusFilter !== "all" && apt.status !== statusFilter) return false;
       if (!q) return true;
       return (
         String(apt.number).includes(q) ||
-        apt.residentName.toLowerCase().includes(q) ||
-        apt.phone.toLowerCase().includes(q)
+        (apt.residentName || "").toLowerCase().includes(q) ||
+        (apt.phone || "").toLowerCase().includes(q) ||
+        (apt.exemptReason || "").toLowerCase().includes(q)
       );
     });
-  }, [
-    apartments,
-    paidIndex,
-    arrearsMap,
-    search,
-    filter,
-    settings.activeMonth,
-    settings.elevatorAlertThreshold,
-  ]);
+  }, [building.apartments, search, statusFilter]);
 
-  const openEdit = (apt: Apartment) => {
-    if (!canEditResidents) return;
+  const openEditModal = (apt: ApartmentRecord) => {
     setEditingApt(apt);
-    setEditName(apt.residentName);
-    setEditPhone(apt.phone);
-    setEditNotes(apt.notes || "");
+    setEditName(apt.residentName || "");
+    setEditPhone(apt.phone || "");
+    setEditStatus(apt.status);
+    setEditReasonNote(apt.exemptReason || "");
   };
 
   const handleSaveResident = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingApt || !canEditResidents) return;
-    onUpdateApartment(building.id, editingApt.number, {
+
+    const finalExemptReason =
+      editStatus === "exempt"
+        ? editReasonNote.trim() || EXEMPTION_REASON_LABELS[editReasonKind]
+        : "";
+
+    onUpdateApartment(editingApt.number, {
       residentName: editName.trim(),
       phone: editPhone.trim(),
-      notes: editNotes.trim(),
+      status: editStatus,
+      exemptReason: finalExemptReason,
     });
+
+    onToast(`تم حفظ بيانات الوحدة ${editingApt.number}`);
     setEditingApt(null);
-    onToast(t.settings.savedToast);
   };
 
-  const openPayment = (apt: Apartment) => {
-    if (!canRecordPayments) return;
-    setPayingApt(apt);
-    setFromMonth(settings.activeMonth);
-    setToMonth(settings.activeMonth);
-    setPaymentMethod("cash");
+  const openPayModal = (apt: ApartmentRecord) => {
+    const arrears = computeApartmentArrears(apt, settings.activeMonth, settings);
+    const defaultMonths =
+      arrears.unpaidMonths.length > 0
+        ? [arrears.unpaidMonths[0]]
+        : [settings.activeMonth];
+    setPayApt(apt);
+    setSelectedMonths(defaultMonths);
+    setMethod("cash");
     setNote("");
   };
 
-  const allocationPreview = useMemo(() => {
-    if (!payingApt) return null;
-    return buildPaymentAllocation(
-      building,
-      payingApt.number,
-      fromMonth,
-      toMonth,
-      settings.activeMonth,
-      settings
+  const togglePayMonth = (m: string) => {
+    setSelectedMonths((prev) =>
+      prev.includes(m) ? prev.filter((x) => x !== m) : [...prev, m]
     );
-  }, [payingApt, building, fromMonth, toMonth, settings]);
+  };
 
   const handleConfirmPayment = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!payingApt || !canRecordPayments || !allocationPreview || allocationPreview.items.length === 0) {
+    if (!payApt || !canRecordPayments || selectedMonths.length === 0) return;
+
+    const amount = selectedMonths.length * settings.monthlyFee;
+    const res = onRecordPayment({
+      apartmentNumber: payApt.number,
+      months: selectedMonths,
+      amount,
+      method,
+      note: note.trim() || undefined,
+    });
+
+    if (!res.ok) {
+      onToast(res.error || t.common.error);
       return;
     }
-    const receipt = onRecordPayment({
-      buildingId: building.id,
-      apartmentNumber: payingApt.number,
-      fromMonth,
-      toMonth,
-      paymentMethod,
-      note,
-    });
-    if (receipt) {
-      setPayingApt(null);
-      onToast(t.residents.paymentSavedMsg);
-      onReceiptIssued(receipt);
+
+    onToast(t.residents.paymentSaved);
+    setPayApt(null);
+    if (res.receipt) {
+      onReceiptIssued(res.receipt);
     }
   };
 
+  const exemptCount = building.apartments.filter((a) => a.status === "exempt").length;
+  const vacantCount = building.apartments.filter((a) => a.status === "vacant").length;
+
   return (
     <div className="space-y-5">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-        <div>
-          <div className="inline-flex items-center gap-2 text-[11px] font-semibold text-indigo-700 bg-indigo-500/10 px-2.5 py-1 rounded-full mb-2">
-            <span>{getBuildingDisplayName(building.id, lang)}</span>
-            <span className="text-indigo-300">·</span>
-            <span className="font-mono tabular-nums">
-              {formatMonthLabel(settings.activeMonth, lang)}
+      {/* Header & Filters */}
+      <div className="bg-white border border-[#dde2e8] rounded-xl p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-lg sm:text-xl font-bold text-[#0f2942]">
+              {t.nav.residents} · {building.nameAr}
+            </h1>
+            <p className="text-xs text-[#64748b] mt-0.5">
+              إدارة السكان، حالة الإعفاء المؤقت من المساهمة، وتسجيل الدفعات
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 font-semibold inline-flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>إعفاء مؤقت: {exemptCount}</span>
             </span>
+            <span className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 font-semibold">
+              شغور مؤقت: {vacantCount}
+            </span>
+            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#dde2e8] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={settings.showAllMonths}
+                onChange={(e) => onToggleShowAllMonths(e.target.checked)}
+              />
+              <span>إظهار كل الأشهر</span>
+            </label>
           </div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-            {t.residents.title}
-          </h1>
         </div>
 
-        <button
-          type="button"
-          onClick={() => onToggleShowAllMonths(!settings.showAllMonths)}
-          className={`h-10 px-4 rounded-xl border text-xs font-semibold inline-flex items-center gap-2 transition-all self-start sm:self-auto whitespace-nowrap ${
-            settings.showAllMonths
-              ? "bg-indigo-600 text-white border-indigo-600 shadow-xs shadow-indigo-600/20"
-              : "bg-white text-slate-700 border-slate-200/80 hover:bg-slate-50"
-          }`}
-        >
-          <CalendarDays className="w-4 h-4" />
-          <span>
-            {settings.showAllMonths ? t.residents.activeMonthOnly : t.residents.showAllMonths}
-          </span>
-        </button>
-      </div>
-
-      {/* Search & Filter Toolbar */}
-      <div className="bg-white border border-slate-200/80 rounded-2xl p-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col md:flex-row items-stretch md:items-center gap-3">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t.residents.searchPlaceholder}
-            className="w-full h-10 ps-10 pe-3 rounded-xl border border-slate-200/80 bg-slate-50/70 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 focus:bg-white transition-all"
-          />
-        </div>
-
-        <div className="flex items-center justify-between md:justify-end gap-2">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl overflow-x-auto">
-            {(
-              [
-                ["all", t.residents.filterAll],
-                ["paid", t.residents.filterPaid],
-                ["unpaid", t.residents.filterUnpaid],
-                ["arrears", t.residents.filterArrears],
-              ] as [ResidentFilter, string][]
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setFilter(key)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
-                  filter === key
-                    ? "bg-white text-indigo-700 shadow-2xs ring-1 ring-indigo-500/15"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 min-w-[200px]">
+            <Search className="w-4 h-4 text-slate-400 absolute top-2.5 start-3" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="بحث برقم الوحدة، الاسم، الهاتف، أو سبب الإعفاء..."
+              className="w-full h-9 ps-9 pe-3 rounded-lg border border-[#d1d7df] text-xs"
+            />
           </div>
 
-          <span className="hidden sm:inline-flex items-center text-[11px] font-mono tabular-nums font-semibold text-slate-600 bg-slate-100 px-2.5 py-1.5 rounded-xl shrink-0">
-            {filteredApartments.length}/{apartments.length}
-          </span>
-        </div>
-      </div>
-
-      {/* 40 Apartments Table */}
-      <div className="bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
-        {filteredApartments.length === 0 ? (
-          <div className="p-12 text-center text-sm text-slate-500">
-            {t.residents.emptyFilter}
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table
-              className={`w-full text-sm border-collapse ${
-                settings.showAllMonths ? "min-w-[1050px]" : "min-w-[640px]"
+          {(["all", "active", "exempt", "vacant"] as const).map((st) => (
+            <button
+              key={st}
+              type="button"
+              onClick={() => setStatusFilter(st)}
+              className={`h-9 px-3 rounded-lg text-xs font-semibold ${
+                statusFilter === st
+                  ? "bg-[#0f2942] text-white"
+                  : "bg-[#f1f5f9] text-[#334155] hover:bg-[#e2e8f0]"
               }`}
             >
-              <thead>
-                <tr className="bg-slate-50/80 border-b border-slate-200/70 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  <th className="py-3 px-4 text-start sticky start-0 bg-slate-50 z-10">
-                    {t.common.apartment}
-                  </th>
-                  <th className="py-3 px-4 text-start">{t.residents.residentName}</th>
-                  {!settings.showAllMonths && (
-                    <>
-                      <th className="py-3 px-4 text-start">{t.residents.phone}</th>
-                      <th className="py-3 px-4 text-start">{t.common.status}</th>
-                    </>
-                  )}
-                  {settings.showAllMonths &&
-                    yearMonths.map((ym) => (
-                      <th
-                        key={ym}
-                        className={`py-2.5 px-1.5 text-center font-mono text-[11px] ${
-                          ym === settings.activeMonth
-                            ? "bg-indigo-500/10 text-indigo-700"
-                            : ""
-                        }`}
-                      >
-                        {ym.slice(5)}
-                      </th>
-                    ))}
-                  <th className="py-3 px-4 text-end">{t.common.actions}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredApartments.map((apt) => {
-                  const paidSet = paidIndex.get(apt.number) || new Set<string>();
-                  const isPaidActive = paidSet.has(settings.activeMonth);
-                  const streak = arrearsMap.get(apt.number) || 0;
-                  const isArrears = streak >= settings.elevatorAlertThreshold;
-
-                  return (
-                    <tr
-                      key={apt.number}
-                      className="group hover:bg-slate-50/80 transition-colors"
-                    >
-                      <td className="py-2.5 px-4 font-mono tabular-nums font-bold text-slate-900 whitespace-nowrap sticky start-0 bg-white group-hover:bg-slate-50/80 transition-colors">
-                        {t.residents.aptLabel} {apt.number}
-                      </td>
-                      <td className="py-2.5 px-4 text-slate-800 font-medium">
-                        {apt.residentName || <span className="text-slate-400 text-xs">—</span>}
-                      </td>
-
-                      {!settings.showAllMonths && (
-                        <>
-                          <td
-                            className="py-2.5 px-4 font-mono tabular-nums text-xs text-slate-500"
-                            dir="ltr"
-                          >
-                            {apt.phone || "—"}
-                          </td>
-                          <td className="py-2.5 px-4 text-xs font-semibold whitespace-nowrap">
-                            {isPaidActive ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 border border-emerald-200/80">
-                                <Check className="w-3.5 h-3.5" />
-                                {t.residents.statusPaid}
-                              </span>
-                            ) : isArrears ? (
-                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-rose-500/10 text-rose-700 border border-rose-200/80">
-                                {t.residents.statusArrears} ({streak})
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600">
-                                {t.residents.statusUnpaid}
-                              </span>
-                            )}
-                          </td>
-                        </>
-                      )}
-
-                      {settings.showAllMonths &&
-                        yearMonths.map((ym) => {
-                          const ok = paidSet.has(ym);
-                          return (
-                            <td
-                              key={ym}
-                              className={`py-2 px-1 text-center ${
-                                ym === settings.activeMonth ? "bg-indigo-500/[0.04]" : ""
-                              }`}
-                            >
-                              <span
-                                className={`inline-block w-6 h-6 leading-6 rounded-md text-[11px] font-bold ${
-                                  ok
-                                    ? "bg-emerald-500/10 text-emerald-700 border border-emerald-200/70"
-                                    : "bg-slate-100 text-slate-400"
-                                }`}
-                                title={formatMonthLabel(ym, lang)}
-                              >
-                                {ok ? "✓" : "–"}
-                              </span>
-                            </td>
-                          );
-                        })}
-
-                      <td className="py-2.5 px-4 text-end whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5">
-                          {canEditResidents && (
-                            <button
-                              type="button"
-                              onClick={() => openEdit(apt)}
-                              title={t.residents.editResident}
-                              className="p-2 rounded-xl border border-slate-200/80 text-slate-600 hover:text-indigo-700 hover:border-indigo-200 hover:bg-indigo-50/50 bg-white transition-colors"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          {canRecordPayments && (
-                            <button
-                              type="button"
-                              onClick={() => openPayment(apt)}
-                              className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors shadow-2xs shadow-indigo-600/20"
-                            >
-                              <CreditCard className="w-3.5 h-3.5" />
-                              <span>{t.residents.recordPayment}</span>
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
+              {st === "all" ? "الكل" : STATUS_LABELS[st]}
+            </button>
+          ))}
+        </div>
       </div>
 
-      {/* Edit Resident Modal */}
-      {editingApt && canEditResidents && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[2px] p-4 no-print">
-          <div className="w-full max-w-md bg-white border border-slate-200/80 rounded-2xl shadow-2xl overflow-hidden">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
-              <h3 className="text-base font-bold text-slate-900">
-                {t.residents.editResident} · {t.residents.aptLabel} {editingApt.number}
-              </h3>
+      {/* Apartments List */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        {filteredApartments.map((apt) => {
+          const arrears = computeApartmentArrears(apt, settings.activeMonth, settings);
+          const displayMonths = settings.showAllMonths ? months : months.slice(0, 6);
+
+          return (
+            <div
+              key={apt.number}
+              className="bg-white border border-[#dde2e8] rounded-xl p-4 space-y-3"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono font-bold text-sm text-[#0f2942]">
+                      وحدة {apt.number}
+                    </span>
+                    <span
+                      className={`text-[11px] px-2 py-0.5 rounded-full font-semibold ${
+                        apt.status === "exempt"
+                          ? "bg-emerald-100 text-emerald-900"
+                          : apt.status === "vacant"
+                            ? "bg-slate-200 text-slate-800"
+                            : "bg-indigo-50 text-indigo-800"
+                      }`}
+                    >
+                      {STATUS_LABELS[apt.status]}
+                    </span>
+                  </div>
+                  <div className="text-xs text-[#334155] mt-1 font-medium">
+                    {apt.residentName || "غير مسمّى"}
+                    {apt.phone ? ` · ${apt.phone}` : ""}
+                  </div>
+                  {apt.status === "exempt" && apt.exemptReason && (
+                    <div className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-2 py-1 mt-1.5">
+                      السبب: {apt.exemptReason}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  {canEditResidents && (
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(apt)}
+                      className="h-8 px-2.5 rounded-lg border border-[#d1d7df] text-xs font-semibold text-[#0f2942] hover:bg-slate-50 inline-flex items-center gap-1"
+                    >
+                      <UserCheck className="w-3.5 h-3.5" />
+                      <span>تعديل / إعفاء</span>
+                    </button>
+                  )}
+                  {canRecordPayments && apt.status === "active" && (
+                    <button
+                      type="button"
+                      onClick={() => openPayModal(apt)}
+                      className="h-8 px-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1"
+                    >
+                      <CreditCard className="w-3.5 h-3.5" />
+                      <span>دفع</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {apt.status === "active" && (
+                <>
+                  <div className="flex flex-wrap gap-1">
+                    {displayMonths.map((m) => {
+                      const paid = Boolean(apt.payments?.[m]);
+                      return (
+                        <span
+                          key={m}
+                          className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
+                            paid
+                              ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                              : "bg-slate-50 text-slate-500 border border-slate-200"
+                          }`}
+                        >
+                          {m.slice(5)}
+                        </span>
+                      );
+                    })}
+                  </div>
+                  {arrears.alertCount > 0 && (
+                    <div className="text-[11px] text-amber-800 font-medium">
+                      متأخرات: {arrears.alertCount} شهر ({formatCurrency(arrears.totalDue, lang)})
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Edit / Exemption Modal */}
+      {editingApt && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          onClick={() => setEditingApt(null)}
+        >
+          <form
+            onSubmit={handleSaveResident}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl border border-slate-200 w-full max-w-md p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between border-b pb-2.5">
+              <h2 className="text-sm font-bold text-[#0f2942]">
+                تعديل الوحدة {editingApt.number} وحالة الإعفاء
+              </h2>
               <button
                 type="button"
                 onClick={() => setEditingApt(null)}
-                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+                className="p-1 rounded-lg text-slate-500 hover:bg-slate-100"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleSaveResident} className="p-6 space-y-4">
+
+            <div className="space-y-3 text-xs">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  {t.residents.residentName}
-                </label>
+                <label className="block font-semibold mb-1">اسم الساكن</label>
                 <input
                   type="text"
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
-                  className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                  className="w-full h-9 px-3 rounded-lg border border-slate-300"
                 />
               </div>
+
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  {t.residents.phone}
-                </label>
+                <label className="block font-semibold mb-1">رقم الهاتف</label>
                 <input
-                  type="tel"
-                  dir="ltr"
-                  placeholder="0550123456"
+                  type="text"
                   value={editPhone}
                   onChange={(e) => setEditPhone(e.target.value)}
-                  className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                  className="w-full h-9 px-3 rounded-lg border border-slate-300"
                 />
               </div>
+
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  {t.residents.noteLabel}
-                </label>
-                <textarea
-                  rows={2}
-                  value={editNotes}
-                  onChange={(e) => setEditNotes(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setEditingApt(null)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                <label className="block font-semibold mb-1">الوضعية القانونية للمساهمة</label>
+                <select
+                  value={editStatus}
+                  onChange={(e) => setEditStatus(e.target.value as ApartmentStatus)}
+                  className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white"
                 >
-                  {t.common.cancel}
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-2xs shadow-indigo-600/20"
-                >
-                  {t.residents.saveResident}
-                </button>
+                  <option value="active">منتظم / نشط</option>
+                  <option value="exempt">إعفاء مؤقت من المساهمة</option>
+                  <option value="vacant">شغور مؤقت للوحدة السكنية</option>
+                </select>
               </div>
-            </form>
-          </div>
+
+              {editStatus === "exempt" && (
+                <>
+                  <div>
+                    <label className="block font-semibold mb-1">سبب الإعفاء المعتمد</label>
+                    <select
+                      value={editReasonKind}
+                      onChange={(e) => {
+                        const kind = e.target.value as ExemptionReasonKind;
+                        setEditReasonKind(kind);
+                        setEditReasonNote(EXEMPTION_REASON_LABELS[kind]);
+                      }}
+                      className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white"
+                    >
+                      {(Object.keys(EXEMPTION_REASON_LABELS) as ExemptionReasonKind[]).map((k) => (
+                        <option key={k} value={k}>
+                          {EXEMPTION_REASON_LABELS[k]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold mb-1">نص السبب / المرجع الإداري</label>
+                    <input
+                      type="text"
+                      value={editReasonNote}
+                      onChange={(e) => setEditReasonNote(e.target.value)}
+                      placeholder="مثال: ظروف اجتماعية أو صحية مبرّرة — محضر 04"
+                      className="w-full h-9 px-3 rounded-lg border border-slate-300"
+                    />
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t">
+              <button
+                type="button"
+                onClick={() => setEditingApt(null)}
+                className="h-9 px-4 rounded-lg border border-slate-300 text-xs font-semibold"
+              >
+                إلغاء
+              </button>
+              <button
+                type="submit"
+                className="h-9 px-4 rounded-lg bg-[#0f2942] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>حفظ</span>
+              </button>
+            </div>
+          </form>
         </div>
       )}
 
-      {/* Period Payment Modal */}
-      {payingApt && canRecordPayments && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[2px] p-4 no-print">
-          <div className="w-full max-w-lg bg-white border border-slate-200/80 rounded-2xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 shrink-0">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">
-                  {t.residents.recordPayment} · {t.residents.aptLabel} {payingApt.number}
-                </h3>
-                <p className="text-xs text-slate-500">
-                  {getBuildingDisplayName(building.id, lang)}
-                  {payingApt.residentName ? ` · ${payingApt.residentName}` : ""}
-                </p>
-              </div>
+      {/* Payment Modal */}
+      {payApt && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          onClick={() => setPayApt(null)}
+        >
+          <form
+            onSubmit={handleConfirmPayment}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl border border-slate-200 w-full max-w-md p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between border-b pb-2.5">
+              <h2 className="text-sm font-bold text-[#0f2942]">
+                تسجيل دفعة · وحدة {payApt.number}
+              </h2>
               <button
                 type="button"
-                onClick={() => setPayingApt(null)}
-                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+                onClick={() => setPayApt(null)}
+                className="p-1 rounded-lg text-slate-500 hover:bg-slate-100"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleConfirmPayment} className="p-6 space-y-4 overflow-y-auto">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    {t.residents.fromMonth}
-                  </label>
-                  <input
-                    type="month"
-                    value={fromMonth}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setFromMonth(val);
-                      if (val > toMonth) setToMonth(val);
-                    }}
-                    required
-                    className="w-full h-10 px-3 rounded-xl border border-slate-200 font-mono tabular-nums text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    {t.residents.toMonth}
-                  </label>
-                  <input
-                    type="month"
-                    value={toMonth}
-                    min={fromMonth}
-                    onChange={(e) => setToMonth(e.target.value)}
-                    required
-                    className="w-full h-10 px-3 rounded-xl border border-slate-200 font-mono tabular-nums text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    {t.residents.paymentMethod}
-                  </label>
-                  <select
-                    value={paymentMethod}
-                    onChange={(e) =>
-                      setPaymentMethod(e.target.value as "cash" | "baridimob" | "transfer")
-                    }
-                    className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+            <div className="grid grid-cols-3 gap-1.5 text-xs">
+              {months.map((m) => {
+                const alreadyPaid = Boolean(payApt.payments?.[m]);
+                const active = selectedMonths.includes(m);
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    disabled={alreadyPaid}
+                    onClick={() => togglePayMonth(m)}
+                    className={`h-8 rounded-lg font-mono border ${
+                      alreadyPaid
+                        ? "bg-emerald-50 text-emerald-700 border-emerald-200 opacity-60 cursor-not-allowed"
+                        : active
+                          ? "bg-emerald-700 text-white border-emerald-700"
+                          : "bg-slate-50 text-slate-700 border-slate-200"
+                    }`}
                   >
-                    <option value="cash">{t.residents.methodCash}</option>
-                    <option value="baridimob">{t.residents.methodBaridimob}</option>
-                    <option value="transfer">{t.residents.methodTransfer}</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    {t.residents.noteLabel}
-                  </label>
-                  <input
-                    type="text"
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-                  />
-                </div>
-              </div>
+                    {getMonthLabel(m, lang)}
+                  </button>
+                );
+              })}
+            </div>
 
-              {allocationPreview && (
-                <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-4 space-y-2.5">
-                  <div className="text-xs text-slate-500">{t.residents.alreadyPaidHint}</div>
-                  {allocationPreview.items.length === 0 ? (
-                    <div className="text-xs font-semibold text-amber-700">
-                      {t.residents.noMonthsSelected}
-                    </div>
-                  ) : (
-                    <>
-                      <div className="max-h-40 overflow-y-auto divide-y divide-slate-200/70">
-                        {allocationPreview.items.map((item) => (
-                          <div
-                            key={item.month}
-                            className="py-1.5 flex items-center justify-between text-xs"
-                          >
-                            <span className="font-mono tabular-nums font-medium text-slate-900">
-                              {formatMonthLabel(item.month, lang)}
-                            </span>
-                            <span
-                              className={`font-semibold ${
-                                item.category === "arrears"
-                                  ? "text-rose-700"
-                                  : item.category === "advance"
-                                    ? "text-indigo-700"
-                                    : "text-emerald-700"
-                              }`}
-                            >
-                              {item.category === "arrears"
-                                ? t.residents.catArrears
-                                : item.category === "advance"
-                                  ? t.residents.catAdvance
-                                  : t.residents.catCurrent}
-                            </span>
-                            <span className="font-mono tabular-nums font-semibold text-slate-900">
-                              {formatCurrency(item.amount, lang)}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <select
+                value={method}
+                onChange={(e) => setMethod(e.target.value as PaymentMethod)}
+                className="h-9 px-2.5 rounded-lg border border-slate-300 bg-white"
+              >
+                <option value="cash">نقداً</option>
+                <option value="baridimob">BaridiMob</option>
+                <option value="transfer">تحويل</option>
+              </select>
+              <input
+                type="text"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="ملاحظة (اختياري)"
+                className="h-9 px-2.5 rounded-lg border border-slate-300"
+              />
+            </div>
 
-                      <div className="pt-2.5 border-t border-slate-200 flex items-center justify-between">
-                        <span className="text-xs font-semibold text-slate-600">
-                          {t.residents.totalDue} ({allocationPreview.items.length}{" "}
-                          {t.residents.monthsCount})
-                        </span>
-                        <span className="text-lg font-bold font-mono tabular-nums text-indigo-700">
-                          {formatCurrency(allocationPreview.totalAmount, lang)}
-                        </span>
-                      </div>
-                    </>
-                  )}
-                </div>
-              )}
-
-              <div className="flex justify-end gap-2 pt-2">
+            <div className="flex items-center justify-between pt-2 border-t text-xs">
+              <span className="font-bold text-[#0f2942]">
+                المبلغ: {formatCurrency(selectedMonths.length * settings.monthlyFee, lang)}
+              </span>
+              <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={() => setPayingApt(null)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  onClick={() => setPayApt(null)}
+                  className="h-9 px-3 rounded-lg border border-slate-300 font-semibold"
                 >
-                  {t.common.cancel}
+                  إلغاء
                 </button>
                 <button
                   type="submit"
-                  disabled={!allocationPreview || allocationPreview.items.length === 0}
-                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold shadow-2xs shadow-indigo-600/20"
+                  disabled={selectedMonths.length === 0}
+                  className="h-9 px-4 rounded-lg bg-emerald-700 text-white font-semibold disabled:opacity-50"
                 >
-                  {t.residents.submitPayment}
+                  تأكيد الدفع
                 </button>
               </div>
-            </form>
-          </div>
+            </div>
+          </form>
         </div>
       )}
     </div>
