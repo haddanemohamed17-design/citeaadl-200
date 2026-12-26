@@ -90,7 +90,9 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
   const openPayModal = (apt: ApartmentRecord, initial?: string[]) => {
     const unpaid = visibleMonths.filter((m) => !apt.payments?.[m]);
     setPayApt(apt);
-    setSelectedMonths(initial?.length ? initial : unpaid.length ? [unpaid[0]] : [settings.activeMonth]);
+    setSelectedMonths(
+      initial?.length ? initial : unpaid.length ? [unpaid[0]] : [settings.activeMonth]
+    );
     setMethod("cash");
     setNote("");
   };
