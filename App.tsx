@@ -609,6 +609,8 @@ export default function App() {
                 building={activeBuilding}
                 settings={db.settings}
                 queueCount={queueCount}
+                canEditExemptions={permissions.canEditResidents}
+                onUpdateApartment={store.updateApartment}
                 onPrintStatement={handlePrintStatement}
                 onPrintNoticeboard={handlePrintNoticeboard}
                 onExportBackup={store.exportBackupJson}
