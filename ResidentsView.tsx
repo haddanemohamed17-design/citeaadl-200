@@ -23,7 +23,7 @@ interface ResidentsViewProps {
   onToggleShowAllMonths: (val: boolean) => void;
   onUpdateApartment: (
     aptNumber: number,
-    patch: Partial<Pick<ApartmentRecord, "residentName" | "phone">>
+    patch: Partial<ApartmentRecord>
   ) => void;
   onRecordPayment: (input: {
     apartmentNumber: number;
@@ -120,6 +120,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
     e.preventDefault();
     if (!editingApt || !canEditResidents) return;
     onUpdateApartment(editingApt.number, {
+      ...editingApt,
       residentName: editName.trim(),
       phone: editPhone.trim(),
     });
@@ -136,10 +137,11 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
   const confirmPayment = (e: React.FormEvent) => {
     e.preventDefault();
     if (!payApt || !canRecordPayments || selectedMonths.length === 0) return;
+    const amount = selectedMonths.length * settings.monthlyFee;
     const res = onRecordPayment({
       apartmentNumber: payApt.number,
       months: selectedMonths,
-      amount: selectedMonths.length * settings.monthlyFee,
+      amount,
       method,
       note: note.trim() || undefined,
     });
@@ -149,7 +151,9 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
     }
     onToast(t.residents.paymentSaved);
     setPayApt(null);
-    if (res.receipt) onReceiptIssued(res.receipt);
+    if (res.receipt) {
+      onReceiptIssued(res.receipt);
+    }
   };
 
   return (
