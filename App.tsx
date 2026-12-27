@@ -319,14 +319,9 @@ export default function App() {
     [buildingsList, activeMonth, db.settings, t.appName, triggerPrint]
   );
 
-  const handleReceiptIssued = useCallback(
-    (receipt: ReceiptRecord) => {
-      if (db.settings.autoOpenReceiptModal) {
-        setActiveReceiptModal(receipt);
-      }
-    },
-    [db.settings.autoOpenReceiptModal]
-  );
+  const handleReceiptIssued = useCallback((receipt: ReceiptRecord) => {
+    setActiveReceiptModal(receipt);
+  }, []);
 
   const handleNavigate = useCallback((tab: NavTab) => {
     setActiveTab(tab);
@@ -399,7 +394,6 @@ export default function App() {
   return (
     <>
       <div className="no-print min-h-screen bg-[#f4f6f9] flex">
-        {/* Desktop Sidebar */}
         <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 lg:start-0 bg-[#0f2942] text-white z-30">
           <div className="px-5 py-5 border-b border-white/10">
             <div className="flex items-center gap-3">
