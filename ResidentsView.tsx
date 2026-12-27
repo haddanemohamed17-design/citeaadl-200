@@ -1,5 +1,14 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, CreditCard, Search, UserCheck, X } from "lucide-react";
+import {
+  CheckCircle2,
+  CreditCard,
+  MessageCircle,
+  Plus,
+  Printer,
+  Search,
+  UserCheck,
+  X,
+} from "lucide-react";
 import { Dictionary } from "./i18n";
 import {
   ApartmentRecord,
@@ -59,6 +68,39 @@ function getMonthsForYearLocal(year: string): string[] {
   return Array.from({ length: 12 }, (_, i) => `${safeYear}-${String(i + 1).padStart(2, "0")}`);
 }
 
+function expandMonthRange(fromMonth: string, toMonth: string): string[] {
+  if (!fromMonth || !toMonth) return [];
+  const start = fromMonth <= toMonth ? fromMonth : toMonth;
+  const end = fromMonth <= toMonth ? toMonth : fromMonth;
+  const [sy, sm] = start.split("-").map(Number);
+  const [ey, em] = end.split("-").map(Number);
+  if (!sy || !sm || !ey || !em) return [start];
+
+  const out: string[] = [];
+  let y = sy;
+  let m = sm;
+  let guard = 0;
+  while ((y < ey || (y === ey && m <= em)) && guard < 48) {
+    out.push(`${y}-${String(m).padStart(2, "0")}`);
+    m += 1;
+    if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+    guard += 1;
+  }
+  return out;
+}
+
+function normalizeWhatsAppPhone(raw?: string): string {
+  if (!raw) return "";
+  const digits = raw.replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("00")) return digits.slice(2);
+  if (digits.startsWith("0") && digits.length === 10) return `213${digits.slice(1)}`;
+  return digits;
+}
+
 export const ResidentsView: React.FC<ResidentsViewProps> = ({
   t,
   lang,
@@ -80,41 +122,34 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
   const [editPhone, setEditPhone] = useState("");
 
   const [payApt, setPayApt] = useState<ApartmentRecord | null>(null);
-  const [selectedMonths, setSelectedMonths] = useState<string[]>([]);
+  const [addMonthsMode, setAddMonthsMode] = useState(false);
+  const [fromMonth, setFromMonth] = useState("2026-12");
+  const [toMonth, setToMonth] = useState("2026-12");
   const [method, setMethod] = useState<PaymentMethod>("cash");
   const [note, setNote] = useState("");
 
+  const [quickShare, setQuickShare] = useState<{
+    apt: ApartmentRecord;
+    receipt: ReceiptRecord;
+  } | null>(null);
+
   const year = (settings.activeMonth || "2026-12").slice(0, 4) || "2026";
+  const activeMonth = settings.activeMonth || `${year}-12`;
   const allYearMonths = useMemo(() => getMonthsForYearLocal(year), [year]);
   const visibleMonths = useMemo(() => {
     if (settings.showAllMonths) return allYearMonths;
     const start = settings.startMonth || `${year}-01`;
-    const active = settings.activeMonth || `${year}-12`;
-    const scoped = allYearMonths.filter((m) => m >= start && m <= active);
+    const scoped = allYearMonths.filter((m) => m >= start && m <= activeMonth);
     return scoped.length ? scoped : allYearMonths;
-  }, [allYearMonths, settings.showAllMonths, settings.startMonth, settings.activeMonth, year]);
+  }, [allYearMonths, settings.showAllMonths, settings.startMonth, activeMonth, year]);
 
   const effectiveFee = Number(settings.monthlyFee) || 0;
 
-  const openPayModal = (apt: ApartmentRecord, extraMonths?: string[]) => {
-    const active = settings.activeMonth || `${year}-12`;
-    const initialSet = new Set<string>();
-
-    if (!apt.payments?.[active]) {
-      initialSet.add(active);
-    }
-    if (extraMonths) {
-      for (const m of extraMonths) {
-        if (!apt.payments?.[m]) initialSet.add(m);
-      }
-    }
-    if (initialSet.size === 0) {
-      const firstUnpaid = visibleMonths.find((m) => !apt.payments?.[m]);
-      initialSet.add(firstUnpaid || active);
-    }
-
+  const openPayModal = (apt: ApartmentRecord) => {
     setPayApt(apt);
-    setSelectedMonths(Array.from(initialSet).sort());
+    setAddMonthsMode(false);
+    setFromMonth(activeMonth);
+    setToMonth(activeMonth);
     setMethod("cash");
     setNote("");
   };
@@ -150,11 +185,16 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
     setEditingApt(null);
   };
 
-  const toggleMonth = (m: string) => {
-    setSelectedMonths((prev) =>
-      prev.includes(m) ? prev.filter((x) => x !== m) : [...prev, m].sort()
-    );
-  };
+  const selectedMonths = useMemo(() => {
+    if (!payApt) return [];
+    if (!addMonthsMode) {
+      return payApt.payments?.[activeMonth] ? [] : [activeMonth];
+    }
+    const range = expandMonthRange(fromMonth, toMonth);
+    return range.filter((m) => !payApt.payments?.[m]);
+  }, [payApt, addMonthsMode, activeMonth, fromMonth, toMonth]);
+
+  const totalSelectedAmount = selectedMonths.length * effectiveFee;
 
   const confirmPayment = (e: React.FormEvent) => {
     e.preventDefault();
@@ -187,15 +227,39 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
       months: sortedMonths,
       amount,
       method,
-      recordedMonth: settings.activeMonth || sortedMonths[sortedMonths.length - 1],
+      recordedMonth: activeMonth,
       issuedAt: new Date().toISOString(),
       note: note.trim() || undefined,
     };
 
     onReceiptIssued(receiptToShow);
+    setQuickShare({ apt: completedApt, receipt: receiptToShow });
   };
 
-  const totalSelectedAmount = selectedMonths.length * effectiveFee;
+  const handleWhatsAppShare = () => {
+    if (!quickShare) return;
+    const { apt, receipt } = quickShare;
+    const monthsText = receipt.months.map((m) => getMonthLabelLocal(m, lang)).join("، ");
+    const methodLabel =
+      receipt.method === "cash"
+        ? "نقداً"
+        : receipt.method === "baridimob"
+          ? "BaridiMob"
+          : "تحويل";
+    const lines = [
+      `وصل دفع مساهمة · ${building.nameAr}`,
+      `الشقة: ${apt.number}${apt.residentName ? ` (${apt.residentName})` : ""}`,
+      `الأشهر: ${monthsText}`,
+      `المبلغ: ${formatCurrency(receipt.amount, lang)}`,
+      `طريقة الدفع: ${methodLabel}`,
+      `رقم الوصل: ${receipt.id}`,
+    ];
+    const phone = normalizeWhatsAppPhone(apt.phone);
+    const url = phone
+      ? `https://wa.me/${phone}?text=${encodeURIComponent(lines.join("\n"))}`
+      : `https://wa.me/?text=${encodeURIComponent(lines.join("\n"))}`;
+    window.open(url, "_blank", "noopener,noreferrer");
+  };
 
   return (
     <div className="space-y-4">
@@ -299,6 +363,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
         </table>
       </div>
 
+      {/* Edit Resident Modal */}
       {editingApt && (
         <div
           className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
@@ -349,6 +414,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
         </div>
       )}
 
+      {/* Original Payment Modal: Current month only + From/To range when adding months */}
       {payApt && (
         <div
           className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
@@ -359,13 +425,14 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
             onClick={(e) => e.stopPropagation()}
             className="bg-white rounded-2xl border border-slate-200 w-full max-w-md p-5 space-y-4"
           >
-            <div className="flex items-center justify-between border-b pb-2">
+            <div className="flex items-center justify-between border-b pb-2.5">
               <div>
                 <h2 className="text-sm font-bold text-[#0f2942]">
                   تسجيل دفعة · شقة {payApt.number}
                 </h2>
                 <p className="text-[11px] text-[#64748b]">
-                  الشهر الحالي: {getMonthLabelLocal(settings.activeMonth || `${year}-12`, lang)} — يمكنك إضافة أو إزالة أشهر
+                  الشهر الحالي: {getMonthLabelLocal(activeMonth, lang)}
+                  {payApt.payments?.[activeMonth] ? " (مدفوع)" : ""}
                 </p>
               </div>
               <button type="button" onClick={() => setPayApt(null)}>
@@ -373,32 +440,71 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-3 gap-1.5 text-xs">
-              {allYearMonths.map((m) => {
-                const paid = Boolean(payApt.payments?.[m]);
-                const active = selectedMonths.includes(m);
-                const isCurrentMonth = m === settings.activeMonth;
-                return (
-                  <button
-                    key={m}
-                    type="button"
-                    disabled={paid}
-                    onClick={() => toggleMonth(m)}
-                    className={`h-8 rounded-lg font-mono border transition-colors ${
-                      paid
-                        ? "bg-emerald-50 text-emerald-700 border-emerald-200 opacity-60 cursor-not-allowed"
-                        : active
-                          ? "bg-[#4f46e5] text-white border-[#4f46e5]"
-                          : isCurrentMonth
-                            ? "bg-indigo-50 text-[#4f46e5] border-indigo-300 font-bold"
-                            : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
-                    }`}
-                  >
-                    {getMonthLabelLocal(m, lang)}
-                  </button>
-                );
-              })}
+            <div className="flex items-center justify-between rounded-xl bg-[#f8fafc] border border-[#e2e8f0] px-3.5 py-2.5 text-xs">
+              <div>
+                <div className="text-[#64748b]">الشهر المحدد للدفع</div>
+                <div className="font-bold text-[#0f2942] mt-0.5">
+                  {selectedMonths.length > 0
+                    ? selectedMonths.map((m) => getMonthLabelLocal(m, lang)).join("، ")
+                    : "لا توجد أشهر غير مدفوعة ضمن التحديد"}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setAddMonthsMode((prev) => {
+                    const next = !prev;
+                    if (next) {
+                      setFromMonth(activeMonth);
+                      setToMonth(activeMonth);
+                    }
+                    return next;
+                  });
+                }}
+                className="h-8 px-3 rounded-lg border border-[#cbd5e1] bg-white hover:bg-slate-50 text-[#0f2942] font-semibold inline-flex items-center gap-1 shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{addMonthsMode ? "إخفاء الأشهر" : "إضافة أشهر"}</span>
+              </button>
             </div>
+
+            {addMonthsMode && (
+              <div className="space-y-2.5 rounded-xl border border-[#e2e8f0] p-3 text-xs">
+                <div>
+                  <label className="block font-semibold text-[#334155] mb-1">من الشهر</label>
+                  <select
+                    value={fromMonth}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setFromMonth(val);
+                      if (val > toMonth) setToMonth(val);
+                    }}
+                    className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white"
+                  >
+                    {allYearMonths.map((m) => (
+                      <option key={m} value={m}>
+                        {getMonthLabelLocal(m, lang)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-[#334155] mb-1">إلى الشهر</label>
+                  <select
+                    value={toMonth}
+                    onChange={(e) => setToMonth(e.target.value)}
+                    className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white"
+                  >
+                    {allYearMonths.map((m) => (
+                      <option key={m} value={m}>
+                        {getMonthLabelLocal(m, lang)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-2 text-xs">
               <select
@@ -447,6 +553,50 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
               </div>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Quick Print & WhatsApp Fallback Bar after Payment */}
+      {quickShare && (
+        <div
+          className="fixed inset-0 z-40 pointer-events-none flex items-end justify-center p-4"
+        >
+          <div className="pointer-events-auto bg-white border border-[#cbd5e1] shadow-2xl rounded-2xl px-4 py-3 flex flex-wrap items-center gap-3 text-xs">
+            <div className="font-semibold text-[#0f2942]">
+              تم تسجيل الدفع · شقة {quickShare.apt.number} ({formatCurrency(quickShare.receipt.amount, lang)})
+            </div>
+            <button
+              type="button"
+              onClick={handleWhatsAppShare}
+              className="h-8 px-3 rounded-lg bg-[#16a34a] hover:bg-[#15803d] text-white font-semibold inline-flex items-center gap-1.5"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span>واتساب</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="h-8 px-3 rounded-lg bg-[#0f2942] hover:bg-[#1e3a5f] text-white font-semibold inline-flex items-center gap-1.5"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>طباعة</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onReceiptIssued(quickShare.receipt)}
+              className="h-8 px-2.5 rounded-lg border border-slate-300 text-[#0f2942] font-semibold"
+            >
+              الوصل
+            </button>
+            <button
+              type="button"
+              onClick={() => setQuickShare(null)}
+              className="p-1 rounded-lg text-slate-500 hover:bg-slate-100"
+              aria-label="إغلاق"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       )}
     </div>
