@@ -1,14 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import {
-  CheckCircle2,
-  CreditCard,
-  MessageCircle,
-  Plus,
-  Printer,
-  Search,
-  UserCheck,
-  X,
-} from "lucide-react";
+import { CheckCircle2, CreditCard, Plus, Search, UserCheck, X } from "lucide-react";
 import { Dictionary } from "./i18n";
 import {
   ApartmentRecord,
@@ -92,15 +83,6 @@ function expandMonthRange(fromMonth: string, toMonth: string): string[] {
   return out;
 }
 
-function normalizeWhatsAppPhone(raw?: string): string {
-  if (!raw) return "";
-  const digits = raw.replace(/\D/g, "");
-  if (!digits) return "";
-  if (digits.startsWith("00")) return digits.slice(2);
-  if (digits.startsWith("0") && digits.length === 10) return `213${digits.slice(1)}`;
-  return digits;
-}
-
 export const ResidentsView: React.FC<ResidentsViewProps> = ({
   t,
   lang,
@@ -127,11 +109,6 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
   const [toMonth, setToMonth] = useState("2026-12");
   const [method, setMethod] = useState<PaymentMethod>("cash");
   const [note, setNote] = useState("");
-
-  const [quickShare, setQuickShare] = useState<{
-    apt: ApartmentRecord;
-    receipt: ReceiptRecord;
-  } | null>(null);
 
   const year = (settings.activeMonth || "2026-12").slice(0, 4) || "2026";
   const activeMonth = settings.activeMonth || `${year}-12`;
@@ -175,7 +152,11 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
 
   const saveResident = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingApt || !canEditResidents) return;
+    if (!editingApt) return;
+    if (!canEditResidents) {
+      onToast("لا تملك صلاحية تعديل بيانات السكان");
+      return;
+    }
     onUpdateApartment(editingApt.number, {
       ...editingApt,
       residentName: editName.trim(),
@@ -198,7 +179,11 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
 
   const confirmPayment = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!payApt || !canRecordPayments || selectedMonths.length === 0) return;
+    if (!payApt || selectedMonths.length === 0) return;
+    if (!canRecordPayments) {
+      onToast("لا تملك صلاحية تسجيل الدفعات");
+      return;
+    }
 
     const sortedMonths = [...selectedMonths].sort();
     const amount = sortedMonths.length * effectiveFee;
@@ -233,32 +218,6 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
     };
 
     onReceiptIssued(receiptToShow);
-    setQuickShare({ apt: completedApt, receipt: receiptToShow });
-  };
-
-  const handleWhatsAppShare = () => {
-    if (!quickShare) return;
-    const { apt, receipt } = quickShare;
-    const monthsText = receipt.months.map((m) => getMonthLabelLocal(m, lang)).join("، ");
-    const methodLabel =
-      receipt.method === "cash"
-        ? "نقداً"
-        : receipt.method === "baridimob"
-          ? "BaridiMob"
-          : "تحويل";
-    const lines = [
-      `وصل دفع مساهمة · ${building.nameAr}`,
-      `الشقة: ${apt.number}${apt.residentName ? ` (${apt.residentName})` : ""}`,
-      `الأشهر: ${monthsText}`,
-      `المبلغ: ${formatCurrency(receipt.amount, lang)}`,
-      `طريقة الدفع: ${methodLabel}`,
-      `رقم الوصل: ${receipt.id}`,
-    ];
-    const phone = normalizeWhatsAppPhone(apt.phone);
-    const url = phone
-      ? `https://wa.me/${phone}?text=${encodeURIComponent(lines.join("\n"))}`
-      : `https://wa.me/?text=${encodeURIComponent(lines.join("\n"))}`;
-    window.open(url, "_blank", "noopener,noreferrer");
   };
 
   return (
@@ -363,7 +322,6 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
         </table>
       </div>
 
-      {/* Edit Resident Modal */}
       {editingApt && (
         <div
           className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
@@ -414,7 +372,6 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
         </div>
       )}
 
-      {/* Original Payment Modal: Current month only + From/To range when adding months */}
       {payApt && (
         <div
           className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
@@ -553,50 +510,6 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
               </div>
             </div>
           </form>
-        </div>
-      )}
-
-      {/* Quick Print & WhatsApp Fallback Bar after Payment */}
-      {quickShare && (
-        <div
-          className="fixed inset-0 z-40 pointer-events-none flex items-end justify-center p-4"
-        >
-          <div className="pointer-events-auto bg-white border border-[#cbd5e1] shadow-2xl rounded-2xl px-4 py-3 flex flex-wrap items-center gap-3 text-xs">
-            <div className="font-semibold text-[#0f2942]">
-              تم تسجيل الدفع · شقة {quickShare.apt.number} ({formatCurrency(quickShare.receipt.amount, lang)})
-            </div>
-            <button
-              type="button"
-              onClick={handleWhatsAppShare}
-              className="h-8 px-3 rounded-lg bg-[#16a34a] hover:bg-[#15803d] text-white font-semibold inline-flex items-center gap-1.5"
-            >
-              <MessageCircle className="w-3.5 h-3.5" />
-              <span>واتساب</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="h-8 px-3 rounded-lg bg-[#0f2942] hover:bg-[#1e3a5f] text-white font-semibold inline-flex items-center gap-1.5"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>طباعة</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onReceiptIssued(quickShare.receipt)}
-              className="h-8 px-2.5 rounded-lg border border-slate-300 text-[#0f2942] font-semibold"
-            >
-              الوصل
-            </button>
-            <button
-              type="button"
-              onClick={() => setQuickShare(null)}
-              className="p-1 rounded-lg text-slate-500 hover:bg-slate-100"
-              aria-label="إغلاق"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
         </div>
       )}
     </div>
