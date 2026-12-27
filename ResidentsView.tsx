@@ -176,15 +176,15 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
       </div>
 
       <div className="bg-white border border-[#dde2e8] rounded-2xl overflow-x-auto">
-        <table className="w-full text-xs border-collapse">
+        <table dir="ltr" className="w-full text-xs border-collapse">
           <thead>
             <tr className="border-b border-[#e2e8f0] text-[#64748b] bg-[#f8fafc]">
-              <th className="py-3 px-4 text-start font-semibold">إجراءات</th>
-              <th className="py-3 px-4 text-start font-semibold">التقدير</th>
+              <th className="py-3 px-4 text-left font-semibold">إجراءات</th>
+              <th className="py-3 px-4 text-left font-semibold">التقدير</th>
               <th className="py-3 px-4 text-center font-semibold">أشهر غير مدفوعة</th>
-              <th className="py-3 px-4 text-start font-semibold">رقم الهاتف (واتساب)</th>
-              <th className="py-3 px-4 text-start font-semibold">اسم الساكن</th>
-              <th className="py-3 px-4 text-end font-semibold">الشقة</th>
+              <th className="py-3 px-4 text-left font-semibold">رقم الهاتف (واتساب)</th>
+              <th className="py-3 px-4 text-right font-semibold">اسم الساكن</th>
+              <th className="py-3 px-4 text-right font-semibold">الشقة</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#eef2f6]">
@@ -242,10 +242,10 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                   <td className="py-3 px-4 whitespace-nowrap font-mono text-[#475569]">
                     {apt.phone || "—"}
                   </td>
-                  <td className="py-3 px-4 whitespace-nowrap text-[#0f2942] font-medium">
+                  <td className="py-3 px-4 whitespace-nowrap text-right text-[#0f2942] font-medium">
                     {apt.residentName || "غير مسمّى"}
                   </td>
-                  <td className="py-3 px-4 whitespace-nowrap text-end font-bold text-[#0f2942]">
+                  <td className="py-3 px-4 whitespace-nowrap text-right font-bold text-[#0f2942]">
                     شقة {apt.number}
                   </td>
                 </tr>
