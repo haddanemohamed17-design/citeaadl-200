@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { CreditCard, Search, UserCheck, X, CheckCircle2 } from "lucide-react";
+import { CheckCircle2, CreditCard, Search, UserCheck, X } from "lucide-react";
 import { Dictionary } from "./i18n";
 import {
   ApartmentRecord,
@@ -84,7 +84,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
     const start = settings.startMonth || `${year}-01`;
     const active = settings.activeMonth || `${year}-12`;
     const scoped = allYearMonths.filter((m) => m >= start && m <= active);
-    return scoped.length ? scoped : allYearMonths.slice(0, 6);
+    return scoped.length ? scoped : allYearMonths;
   }, [allYearMonths, settings.showAllMonths, settings.startMonth, settings.activeMonth, year]);
 
   const openPayModal = (apt: ApartmentRecord, initial?: string[]) => {
@@ -154,18 +154,18 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="bg-white border border-[#dde2e8] rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-white border border-[#dde2e8] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="relative flex-1 min-w-[200px]">
           <Search className="w-4 h-4 text-slate-400 absolute top-2.5 start-3" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="بحث برقم الشقة أو الاسم أو الهاتف..."
-            className="w-full h-9 ps-9 pe-3 rounded-lg border border-[#d1d7df] text-xs"
+            placeholder="ابحث برقم الشقة أو اسم الساكن أو الهاتف..."
+            className="w-full h-9 ps-9 pe-3 rounded-xl border border-[#d1d7df] text-xs"
           />
         </div>
-        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#dde2e8] text-xs cursor-pointer">
+        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#dde2e8] text-xs cursor-pointer">
           <input
             type="checkbox"
             checked={settings.showAllMonths}
@@ -175,90 +175,84 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
         </label>
       </div>
 
-      <div className="space-y-2.5">
-        {filtered.map((apt) => {
-          const unpaidCount = visibleMonths.filter((m) => !apt.payments?.[m]).length;
-          const isExempt = apt.status === "exempt";
+      <div className="bg-white border border-[#dde2e8] rounded-2xl overflow-x-auto">
+        <table className="w-full text-xs border-collapse">
+          <thead>
+            <tr className="border-b border-[#e2e8f0] text-[#64748b] bg-[#f8fafc]">
+              <th className="py-3 px-4 text-start font-semibold">إجراءات</th>
+              <th className="py-3 px-4 text-start font-semibold">التقدير</th>
+              <th className="py-3 px-4 text-center font-semibold">أشهر غير مدفوعة</th>
+              <th className="py-3 px-4 text-start font-semibold">رقم الهاتف (واتساب)</th>
+              <th className="py-3 px-4 text-start font-semibold">اسم الساكن</th>
+              <th className="py-3 px-4 text-end font-semibold">الشقة</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#eef2f6]">
+            {filtered.map((apt) => {
+              const unpaidCount = visibleMonths.filter((m) => !apt.payments?.[m]).length;
+              const isExempt = apt.status === "exempt";
 
-          return (
-            <div
-              key={apt.number}
-              className="bg-white border border-[#dde2e8] rounded-xl p-3.5 space-y-2.5"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono font-bold text-sm text-[#0f2942]">
-                      الشقة {apt.number}
-                    </span>
-                    {isExempt && (
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-semibold">
-                        معفى (من الإعدادات)
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-xs text-[#334155] truncate">
-                    {apt.residentName || "غير مسمّى"}
-                    {apt.phone ? ` · ${apt.phone}` : ""}
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {canEditResidents && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingApt(apt);
-                        setEditName(apt.residentName || "");
-                        setEditPhone(apt.phone || "");
-                      }}
-                      className="h-8 px-2.5 rounded-lg border border-[#d1d7df] text-xs font-semibold text-[#0f2942] inline-flex items-center gap-1"
-                    >
-                      <UserCheck className="w-3.5 h-3.5" />
-                      <span>تعديل</span>
-                    </button>
-                  )}
-                  {canRecordPayments && (
-                    <button
-                      type="button"
-                      onClick={() => openPayModal(apt)}
-                      className="h-8 px-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1"
-                    >
-                      <CreditCard className="w-3.5 h-3.5" />
-                      <span>دفع</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-12 gap-1">
-                {visibleMonths.map((m) => {
-                  const paid = Boolean(apt.payments?.[m]);
-                  return (
-                    <button
-                      key={m}
-                      type="button"
-                      disabled={!canRecordPayments || paid}
-                      onClick={() => !paid && openPayModal(apt, [m])}
-                      className={`py-1 rounded border text-[10px] font-mono text-center ${
-                        paid
-                          ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                          : "bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100"
+              return (
+                <tr key={apt.number} className="hover:bg-[#f8fafc] transition-colors">
+                  <td className="py-3 px-4 whitespace-nowrap">
+                    <div className="flex items-center gap-1.5">
+                      {canRecordPayments && (
+                        <button
+                          type="button"
+                          onClick={() => openPayModal(apt)}
+                          className="h-8 px-3 rounded-lg bg-[#4f46e5] hover:bg-[#4338ca] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                        >
+                          <CreditCard className="w-3.5 h-3.5" />
+                          <span>تسجيل دفعة</span>
+                        </button>
+                      )}
+                      {canEditResidents && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingApt(apt);
+                            setEditName(apt.residentName || "");
+                            setEditPhone(apt.phone || "");
+                          }}
+                          title="تعديل"
+                          className="h-8 px-2.5 rounded-lg border border-[#d1d7df] bg-white hover:bg-slate-50 text-[#0f2942] text-xs font-semibold inline-flex items-center gap-1"
+                        >
+                          <UserCheck className="w-3.5 h-3.5" />
+                          <span>تعديل</span>
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                  <td className="py-3 px-4 whitespace-nowrap font-mono tabular-nums text-[#334155]">
+                    {formatCurrency(unpaidCount * settings.monthlyFee, lang)}
+                  </td>
+                  <td className="py-3 px-4 whitespace-nowrap text-center">
+                    <span
+                      className={`inline-flex items-center justify-center min-w-[28px] h-6 px-2 rounded-full font-mono tabular-nums font-bold ${
+                        isExempt
+                          ? "bg-amber-100 text-amber-900"
+                          : unpaidCount === 0
+                            ? "bg-emerald-50 text-emerald-700"
+                            : "bg-amber-50 text-amber-800"
                       }`}
                     >
-                      {m.slice(5)} · {paid ? "✓" : "×"}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="text-[11px] text-[#64748b] flex justify-between">
-                <span>غير مدفوع: {unpaidCount} شهر</span>
-                <span>{formatCurrency(unpaidCount * settings.monthlyFee, lang)}</span>
-              </div>
-            </div>
-          );
-        })}
+                      {isExempt ? "معفى" : unpaidCount}
+                    </span>
+                  </td>
+                  <td className="py-3 px-4 whitespace-nowrap font-mono text-[#475569]">
+                    {apt.phone || "—"}
+                  </td>
+                  <td className="py-3 px-4 whitespace-nowrap text-[#0f2942] font-medium">
+                    {apt.residentName || "غير مسمّى"}
+                  </td>
+                  <td className="py-3 px-4 whitespace-nowrap text-end font-bold text-[#0f2942]">
+                    شقة {apt.number}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
 
       {editingApt && (
@@ -272,7 +266,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
             className="bg-white rounded-2xl border border-slate-200 w-full max-w-sm p-5 space-y-3"
           >
             <div className="flex items-center justify-between border-b pb-2">
-              <h2 className="text-sm font-bold text-[#0f2942]">تعديل الشقة {editingApt.number}</h2>
+              <h2 className="text-sm font-bold text-[#0f2942]">تعديل شقة {editingApt.number}</h2>
               <button type="button" onClick={() => setEditingApt(null)}>
                 <X className="w-4 h-4" />
               </button>
@@ -322,7 +316,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
             className="bg-white rounded-2xl border border-slate-200 w-full max-w-md p-5 space-y-4"
           >
             <div className="flex items-center justify-between border-b pb-2">
-              <h2 className="text-sm font-bold text-[#0f2942]">تسجيل دفعة · الشقة {payApt.number}</h2>
+              <h2 className="text-sm font-bold text-[#0f2942]">تسجيل دفعة · شقة {payApt.number}</h2>
               <button type="button" onClick={() => setPayApt(null)}>
                 <X className="w-4 h-4" />
               </button>
@@ -341,7 +335,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                       paid
                         ? "bg-emerald-50 text-emerald-700 border-emerald-200 opacity-60"
                         : active
-                          ? "bg-emerald-700 text-white border-emerald-700"
+                          ? "bg-[#4f46e5] text-white border-[#4f46e5]"
                           : "bg-slate-50 text-slate-700 border-slate-200"
                     }`}
                   >
@@ -383,7 +377,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                 <button
                   type="submit"
                   disabled={selectedMonths.length === 0}
-                  className="h-9 px-4 rounded-lg bg-emerald-700 text-white font-semibold disabled:opacity-50"
+                  className="h-9 px-4 rounded-lg bg-[#4f46e5] text-white font-semibold disabled:opacity-50"
                 >
                   تأكيد الدفع
                 </button>
