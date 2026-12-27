@@ -1,5 +1,15 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, CreditCard, Plus, RotateCcw, Search, UserCheck, X } from "lucide-react";
+import {
+  Ban,
+  CheckCircle2,
+  CreditCard,
+  Plus,
+  RotateCcw,
+  Search,
+  ShieldOff,
+  UserCheck,
+  X,
+} from "lucide-react";
 import { Dictionary } from "./i18n";
 import {
   ApartmentRecord,
@@ -29,6 +39,7 @@ interface ResidentsViewProps {
     method: PaymentMethod;
     note?: string;
   }) => { ok: boolean; error?: string; receipt?: ReceiptRecord };
+  onCancelPayment?: (input: { apartmentNumber: number; months: string[] }) => void;
   onReceiptIssued: (receipt: ReceiptRecord) => void;
   onToast: (msg: string) => void;
 }
@@ -101,6 +112,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
   onToggleShowAllMonths,
   onUpdateApartment,
   onRecordPayment,
+  onCancelPayment,
   onReceiptIssued,
   onToast,
 }) => {
@@ -183,43 +195,73 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
     });
   }, [building.apartments, search, statusFilter, activeMonth]);
 
-  const handleToggleExempt = (apt: ApartmentRecord) => {
-    if (!canEditResidents) {
-      onToast("لا تملك صلاحية تعديل حالة الإعفاء");
-      return;
-    }
-    const nextExempt = !isApartmentExempt(apt);
-    onUpdateApartment(apt.number, {
-      ...apt,
-      status: nextExempt ? "exempt" : "active",
-    } as Partial<ApartmentRecord>);
-    onToast(
-      nextExempt
-        ? `تم تعيين شقة ${apt.number} كـ معفى`
-        : `تم إلغاء الإعفاء عن شقة ${apt.number}`
-    );
-  };
-
-  const handleUnpayActiveMonth = (apt: ApartmentRecord) => {
-    if (!canRecordPayments) {
-      onToast("لا تملك صلاحية تعديل حالة الدفع");
-      return;
-    }
-    if (!apt.payments?.[activeMonth]) return;
-
-    const ok = window.confirm(
-      `إعادة شقة ${apt.number} إلى "غير مسدّد" لشهر ${getMonthLabelLocal(activeMonth, lang)}؟`
-    );
-    if (!ok) return;
-
+  const applyUnpayMonths = (apt: ApartmentRecord, monthsToClear: string[]) => {
+    if (monthsToClear.length === 0) return;
     const nextPayments = { ...(apt.payments || {}) };
-    delete nextPayments[activeMonth];
-
+    for (const m of monthsToClear) {
+      delete nextPayments[m];
+    }
     onUpdateApartment(apt.number, {
       ...apt,
       payments: nextPayments,
     });
-    onToast(`تمت إعادة شقة ${apt.number} إلى غير مسدّد`);
+    onCancelPayment?.({ apartmentNumber: apt.number, months: monthsToClear });
+  };
+
+  const handleCancelPaymentInModal = () => {
+    if (!payApt) return;
+    if (!canRecordPayments) {
+      onToast("لا تملك صلاحية إلغاء الدفع");
+      return;
+    }
+
+    const candidateMonths = addMonthsMode
+      ? expandMonthRange(fromMonth, toMonth).filter((m) => Boolean(payApt.payments?.[m]))
+      : payApt.payments?.[activeMonth]
+        ? [activeMonth]
+        : [];
+
+    if (candidateMonths.length === 0) {
+      onToast("لا توجد أشهر مسددة ضمن التحديد لإلغائها");
+      return;
+    }
+
+    const labels = candidateMonths.map((m) => getMonthLabelLocal(m, lang)).join("، ");
+    const ok = window.confirm(
+      `تأكيد إلغاء الدفع لشقة ${payApt.number} عن (${labels}) وإعادتها إلى غير مسدّد؟`
+    );
+    if (!ok) return;
+
+    applyUnpayMonths(payApt, candidateMonths);
+    onToast(`تم إلغاء الدفع لشقة ${payApt.number} (${labels})`);
+    setPayApt(null);
+  };
+
+  const handleExemptInModal = () => {
+    if (!payApt) return;
+    if (!canEditResidents) {
+      onToast("لا تملك صلاحية تعديل حالة الإعفاء");
+      return;
+    }
+
+    const currentlyExempt = isApartmentExempt(payApt);
+    const ok = window.confirm(
+      currentlyExempt
+        ? `تأكيد إلغاء الإعفاء عن شقة ${payApt.number}؟`
+        : `تأكيد إعفاء شقة ${payApt.number} من الدفع؟`
+    );
+    if (!ok) return;
+
+    onUpdateApartment(payApt.number, {
+      ...payApt,
+      status: currentlyExempt ? "active" : "exempt",
+    } as Partial<ApartmentRecord>);
+    onToast(
+      currentlyExempt
+        ? `تم إلغاء الإعفاء عن شقة ${payApt.number}`
+        : `تم إعفاء شقة ${payApt.number} من الدفع`
+    );
+    setPayApt(null);
   };
 
   const handleResetPaidActiveMonth = () => {
@@ -238,12 +280,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
     if (!ok) return;
 
     for (const apt of paidApts) {
-      const nextPayments = { ...(apt.payments || {}) };
-      delete nextPayments[activeMonth];
-      onUpdateApartment(apt.number, {
-        ...apt,
-        payments: nextPayments,
-      });
+      applyUnpayMonths(apt, [activeMonth]);
     }
     onToast(`تمت إعادة ${paidApts.length} شقة إلى غير مسدّد`);
   };
@@ -272,6 +309,14 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
     }
     const range = expandMonthRange(fromMonth, toMonth);
     return range.filter((m) => !payApt.payments?.[m]);
+  }, [payApt, addMonthsMode, activeMonth, fromMonth, toMonth]);
+
+  const paidInModalRange = useMemo(() => {
+    if (!payApt) return [];
+    if (!addMonthsMode) {
+      return payApt.payments?.[activeMonth] ? [activeMonth] : [];
+    }
+    return expandMonthRange(fromMonth, toMonth).filter((m) => Boolean(payApt.payments?.[m]));
   }, [payApt, addMonthsMode, activeMonth, fromMonth, toMonth]);
 
   const totalSelectedAmount = selectedMonths.length * effectiveFee;
@@ -459,32 +504,17 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                   </td>
                   <td className="py-3 px-4 whitespace-nowrap text-center">
                     {exempt ? (
-                      <button
-                        type="button"
-                        onClick={() => handleToggleExempt(apt)}
-                        title="اضغط لإلغاء الإعفاء"
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-50 hover:bg-slate-100 text-sky-800 border border-sky-200 font-semibold transition-colors"
-                      >
-                        <span>معفى</span>
-                      </button>
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-sky-50 text-sky-800 border border-sky-200 font-semibold">
+                        معفى
+                      </span>
                     ) : isPaidActive ? (
-                      <button
-                        type="button"
-                        onClick={() => handleUnpayActiveMonth(apt)}
-                        title="اضغط لإعادته إلى غير مسدّد"
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-rose-50 text-emerald-700 hover:text-rose-700 border border-emerald-200 hover:border-rose-200 font-semibold transition-colors"
-                      >
-                        <span>✓ مسدّد</span>
-                      </button>
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">
+                        ✓ مسدّد
+                      </span>
                     ) : (
-                      <button
-                        type="button"
-                        onClick={() => handleToggleExempt(apt)}
-                        title="اضغط لتعيينه كـ معفى"
-                        className="inline-flex items-center px-2.5 py-1 rounded-full bg-slate-100 hover:bg-sky-50 text-slate-600 hover:text-sky-800 font-medium transition-colors"
-                      >
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 font-medium">
                         غير مسدّد
-                      </button>
+                      </span>
                     )}
                   </td>
                   <td className="py-3 px-4 whitespace-nowrap font-mono tabular-nums text-[#334155]">
@@ -693,26 +723,52 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
               </div>
             )}
 
-            <div className="flex items-center justify-between pt-2 border-t text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t text-xs">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {canRecordPayments && paidInModalRange.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleCancelPaymentInModal}
+                    className="h-8 px-2.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold inline-flex items-center gap-1"
+                  >
+                    <Ban className="w-3.5 h-3.5" />
+                    <span>إلغاء الدفع</span>
+                  </button>
+                )}
+                {canEditResidents && (
+                  <button
+                    type="button"
+                    onClick={handleExemptInModal}
+                    className="h-8 px-2.5 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-800 font-semibold inline-flex items-center gap-1"
+                  >
+                    <ShieldOff className="w-3.5 h-3.5" />
+                    <span>
+                      {isApartmentExempt(payApt) ? "إلغاء الإعفاء" : "إعفاء من الدفع"}
+                    </span>
+                  </button>
+                )}
+              </div>
+
               <span className="font-bold text-[#0f2942]">
                 المبلغ: {formatCurrency(totalSelectedAmount, lang)}
               </span>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPayApt(null)}
-                  className="h-9 px-3 rounded-lg border"
-                >
-                  إلغاء
-                </button>
-                <button
-                  type="submit"
-                  disabled={selectedMonths.length === 0}
-                  className="h-9 px-4 rounded-lg bg-[#4f46e5] text-white font-semibold disabled:opacity-50"
-                >
-                  إتمام الدفع
-                </button>
-              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPayApt(null)}
+                className="h-9 px-3 rounded-lg border"
+              >
+                إلغاء
+              </button>
+              <button
+                type="submit"
+                disabled={selectedMonths.length === 0}
+                className="h-9 px-4 rounded-lg bg-[#4f46e5] text-white font-semibold disabled:opacity-50"
+              >
+                تأكيد وتسجيل الدفعة
+              </button>
             </div>
           </form>
         </div>
