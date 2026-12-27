@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, CreditCard, Plus, Search, UserCheck, X } from "lucide-react";
+import { CheckCircle2, CreditCard, Plus, RotateCcw, Search, UserCheck, X } from "lucide-react";
 import { Dictionary } from "./i18n";
 import {
   ApartmentRecord,
@@ -32,6 +32,8 @@ interface ResidentsViewProps {
   onReceiptIssued: (receipt: ReceiptRecord) => void;
   onToast: (msg: string) => void;
 }
+
+type StatusFilter = "all" | "paid" | "unpaid" | "exempt";
 
 const MONTH_NAMES_AR = [
   "جانفي",
@@ -83,6 +85,10 @@ function expandMonthRange(fromMonth: string, toMonth: string): string[] {
   return out;
 }
 
+function isApartmentExempt(apt: ApartmentRecord): boolean {
+  return (apt as ApartmentRecord & { status?: string }).status === "exempt";
+}
+
 export const ResidentsView: React.FC<ResidentsViewProps> = ({
   t,
   lang,
@@ -99,9 +105,11 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
   onToast,
 }) => {
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [editingApt, setEditingApt] = useState<ApartmentRecord | null>(null);
   const [editName, setEditName] = useState("");
   const [editPhone, setEditPhone] = useState("");
+  const [editExempt, setEditExempt] = useState(false);
 
   const [payApt, setPayApt] = useState<ApartmentRecord | null>(null);
   const [addMonthsMode, setAddMonthsMode] = useState(false);
@@ -122,6 +130,22 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
 
   const effectiveFee = Number(settings.monthlyFee) || 0;
 
+  const statusCounts = useMemo(() => {
+    let paid = 0;
+    let exempt = 0;
+    let unpaid = 0;
+    for (const a of building.apartments) {
+      if (isApartmentExempt(a)) {
+        exempt += 1;
+      } else if (a.payments?.[activeMonth]) {
+        paid += 1;
+      } else {
+        unpaid += 1;
+      }
+    }
+    return { paid, exempt, unpaid };
+  }, [building.apartments, activeMonth]);
+
   const openPayModal = (apt: ApartmentRecord) => {
     setPayApt(apt);
     setAddMonthsMode(false);
@@ -141,14 +165,88 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return building.apartments;
-    return building.apartments.filter(
-      (a) =>
+    return building.apartments.filter((a) => {
+      const exempt = isApartmentExempt(a);
+      const isPaid = !exempt && Boolean(a.payments?.[activeMonth]);
+      const isUnpaid = !exempt && !isPaid;
+
+      if (statusFilter === "paid" && !isPaid) return false;
+      if (statusFilter === "unpaid" && !isUnpaid) return false;
+      if (statusFilter === "exempt" && !exempt) return false;
+
+      if (!q) return true;
+      return (
         String(a.number).includes(q) ||
         (a.residentName || "").toLowerCase().includes(q) ||
         (a.phone || "").toLowerCase().includes(q)
+      );
+    });
+  }, [building.apartments, search, statusFilter, activeMonth]);
+
+  const handleToggleExempt = (apt: ApartmentRecord) => {
+    if (!canEditResidents) {
+      onToast("لا تملك صلاحية تعديل حالة الإعفاء");
+      return;
+    }
+    const nextExempt = !isApartmentExempt(apt);
+    onUpdateApartment(apt.number, {
+      ...apt,
+      status: nextExempt ? "exempt" : "active",
+    } as Partial<ApartmentRecord>);
+    onToast(
+      nextExempt
+        ? `تم تعيين شقة ${apt.number} كـ معفى`
+        : `تم إلغاء الإعفاء عن شقة ${apt.number}`
     );
-  }, [building.apartments, search]);
+  };
+
+  const handleUnpayActiveMonth = (apt: ApartmentRecord) => {
+    if (!canRecordPayments) {
+      onToast("لا تملك صلاحية تعديل حالة الدفع");
+      return;
+    }
+    if (!apt.payments?.[activeMonth]) return;
+
+    const ok = window.confirm(
+      `إعادة شقة ${apt.number} إلى "غير مسدّد" لشهر ${getMonthLabelLocal(activeMonth, lang)}؟`
+    );
+    if (!ok) return;
+
+    const nextPayments = { ...(apt.payments || {}) };
+    delete nextPayments[activeMonth];
+
+    onUpdateApartment(apt.number, {
+      ...apt,
+      payments: nextPayments,
+    });
+    onToast(`تمت إعادة شقة ${apt.number} إلى غير مسدّد`);
+  };
+
+  const handleResetPaidActiveMonth = () => {
+    if (!canRecordPayments) {
+      onToast("لا تملك صلاحية تعديل حالة الدفع");
+      return;
+    }
+    const paidApts = building.apartments.filter(
+      (a) => !isApartmentExempt(a) && Boolean(a.payments?.[activeMonth])
+    );
+    if (paidApts.length === 0) return;
+
+    const ok = window.confirm(
+      `إعادة جميع الشقق المسددة (${paidApts.length}) في شهر ${getMonthLabelLocal(activeMonth, lang)} إلى "غير مسدّد"؟`
+    );
+    if (!ok) return;
+
+    for (const apt of paidApts) {
+      const nextPayments = { ...(apt.payments || {}) };
+      delete nextPayments[activeMonth];
+      onUpdateApartment(apt.number, {
+        ...apt,
+        payments: nextPayments,
+      });
+    }
+    onToast(`تمت إعادة ${paidApts.length} شقة إلى غير مسدّد`);
+  };
 
   const saveResident = (e: React.FormEvent) => {
     e.preventDefault();
@@ -161,7 +259,8 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
       ...editingApt,
       residentName: editName.trim(),
       phone: editPhone.trim(),
-    });
+      status: editExempt ? "exempt" : "active",
+    } as Partial<ApartmentRecord>);
     onToast(`تم حفظ بيانات شقة ${editingApt.number}`);
     setEditingApt(null);
   };
@@ -222,25 +321,87 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="bg-white border border-[#dde2e8] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search className="w-4 h-4 text-slate-400 absolute top-2.5 start-3" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="ابحث برقم الشقة أو اسم الساكن أو الهاتف..."
-            className="w-full h-9 ps-9 pe-3 rounded-xl border border-[#d1d7df] text-xs"
-          />
+      <div className="bg-white border border-[#dde2e8] rounded-2xl p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="relative flex-1 min-w-[200px]">
+            <Search className="w-4 h-4 text-slate-400 absolute top-2.5 start-3" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="ابحث برقم الشقة أو اسم الساكن أو الهاتف..."
+              className="w-full h-9 ps-9 pe-3 rounded-xl border border-[#d1d7df] text-xs"
+            />
+          </div>
+          <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#dde2e8] text-xs cursor-pointer">
+            <input
+              type="checkbox"
+              checked={settings.showAllMonths}
+              onChange={(e) => onToggleShowAllMonths(e.target.checked)}
+            />
+            <span>إظهار كل الأشهر</span>
+          </label>
         </div>
-        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#dde2e8] text-xs cursor-pointer">
-          <input
-            type="checkbox"
-            checked={settings.showAllMonths}
-            onChange={(e) => onToggleShowAllMonths(e.target.checked)}
-          />
-          <span>إظهار كل الأشهر</span>
-        </label>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="inline-flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setStatusFilter("all")}
+              className={`h-8 px-3 rounded-lg border font-semibold ${
+                statusFilter === "all"
+                  ? "bg-[#0f2942] text-white border-[#0f2942]"
+                  : "bg-white text-[#334155] border-[#dde2e8]"
+              }`}
+            >
+              الكل ({building.apartments.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatusFilter("paid")}
+              className={`h-8 px-3 rounded-lg border font-semibold ${
+                statusFilter === "paid"
+                  ? "bg-emerald-600 text-white border-emerald-600"
+                  : "bg-white text-[#334155] border-[#dde2e8]"
+              }`}
+            >
+              مسدّد ({statusCounts.paid})
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatusFilter("unpaid")}
+              className={`h-8 px-3 rounded-lg border font-semibold ${
+                statusFilter === "unpaid"
+                  ? "bg-amber-600 text-white border-amber-600"
+                  : "bg-white text-[#334155] border-[#dde2e8]"
+              }`}
+            >
+              غير مسدّد ({statusCounts.unpaid})
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatusFilter("exempt")}
+              className={`h-8 px-3 rounded-lg border font-semibold ${
+                statusFilter === "exempt"
+                  ? "bg-sky-700 text-white border-sky-700"
+                  : "bg-white text-[#334155] border-[#dde2e8]"
+              }`}
+            >
+              معفى ({statusCounts.exempt})
+            </button>
+          </div>
+
+          {canRecordPayments && statusCounts.paid > 0 && (
+            <button
+              type="button"
+              onClick={handleResetPaidActiveMonth}
+              className="h-8 px-3 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold inline-flex items-center gap-1.5"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>تصفير التجربة (الشهر النشط)</span>
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="bg-white border border-[#dde2e8] rounded-2xl overflow-x-auto">
@@ -248,6 +409,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
           <thead>
             <tr className="border-b border-[#e2e8f0] text-[#64748b] bg-[#f8fafc]">
               <th className="py-3 px-4 text-left font-semibold">إجراءات</th>
+              <th className="py-3 px-4 text-center font-semibold">الحالة</th>
               <th className="py-3 px-4 text-left font-semibold">التقدير</th>
               <th className="py-3 px-4 text-center font-semibold">أشهر غير مدفوعة</th>
               <th className="py-3 px-4 text-left font-semibold">رقم الهاتف (واتساب)</th>
@@ -259,13 +421,15 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
           </thead>
           <tbody className="divide-y divide-[#eef2f6]">
             {filtered.map((apt) => {
+              const exempt = isApartmentExempt(apt);
+              const isPaidActive = !exempt && Boolean(apt.payments?.[activeMonth]);
               const unpaidCount = visibleMonths.filter((m) => !apt.payments?.[m]).length;
 
               return (
                 <tr key={apt.number} className="group hover:bg-[#f8fafc] transition-colors">
                   <td className="py-3 px-4 whitespace-nowrap">
                     <div className="flex items-center gap-1.5">
-                      {canRecordPayments && (
+                      {canRecordPayments && !exempt && (
                         <button
                           type="button"
                           onClick={() => openPayModal(apt)}
@@ -282,6 +446,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                             setEditingApt(apt);
                             setEditName(apt.residentName || "");
                             setEditPhone(apt.phone || "");
+                            setEditExempt(exempt);
                           }}
                           title="تعديل"
                           className="h-8 px-2.5 rounded-lg border border-[#d1d7df] bg-white hover:bg-slate-50 text-[#0f2942] text-xs font-semibold inline-flex items-center gap-1"
@@ -292,18 +457,50 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                       )}
                     </div>
                   </td>
+                  <td className="py-3 px-4 whitespace-nowrap text-center">
+                    {exempt ? (
+                      <button
+                        type="button"
+                        onClick={() => handleToggleExempt(apt)}
+                        title="اضغط لإلغاء الإعفاء"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-50 hover:bg-slate-100 text-sky-800 border border-sky-200 font-semibold transition-colors"
+                      >
+                        <span>معفى</span>
+                      </button>
+                    ) : isPaidActive ? (
+                      <button
+                        type="button"
+                        onClick={() => handleUnpayActiveMonth(apt)}
+                        title="اضغط لإعادته إلى غير مسدّد"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-rose-50 text-emerald-700 hover:text-rose-700 border border-emerald-200 hover:border-rose-200 font-semibold transition-colors"
+                      >
+                        <span>✓ مسدّد</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleToggleExempt(apt)}
+                        title="اضغط لتعيينه كـ معفى"
+                        className="inline-flex items-center px-2.5 py-1 rounded-full bg-slate-100 hover:bg-sky-50 text-slate-600 hover:text-sky-800 font-medium transition-colors"
+                      >
+                        غير مسدّد
+                      </button>
+                    )}
+                  </td>
                   <td className="py-3 px-4 whitespace-nowrap font-mono tabular-nums text-[#334155]">
-                    {formatCurrency(unpaidCount * effectiveFee, lang)}
+                    {exempt ? "—" : formatCurrency(unpaidCount * effectiveFee, lang)}
                   </td>
                   <td className="py-3 px-4 whitespace-nowrap text-center">
                     <span
                       className={`inline-flex items-center justify-center min-w-[28px] h-6 px-2 rounded-full font-mono tabular-nums font-bold ${
-                        unpaidCount === 0
-                          ? "bg-emerald-50 text-emerald-700"
-                          : "bg-amber-50 text-amber-800"
+                        exempt
+                          ? "bg-sky-50 text-sky-800"
+                          : unpaidCount === 0
+                            ? "bg-emerald-50 text-emerald-700"
+                            : "bg-amber-50 text-amber-800"
                       }`}
                     >
-                      {unpaidCount}
+                      {exempt ? "—" : unpaidCount}
                     </span>
                   </td>
                   <td className="py-3 px-4 whitespace-nowrap font-mono text-[#475569]">
@@ -352,6 +549,14 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
               placeholder="رقم الهاتف"
               className="w-full h-9 px-3 rounded-lg border border-slate-300 text-xs"
             />
+            <label className="flex items-center gap-2 text-xs text-[#0f2942] pt-1 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={editExempt}
+                onChange={(e) => setEditExempt(e.target.checked)}
+              />
+              <span>معفى من المساهمة</span>
+            </label>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
