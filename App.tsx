@@ -74,6 +74,97 @@ type StoreWithSyncHelpers = ReturnType<typeof useAppStore> & {
   ) => void;
 };
 
+type StrictRole = "admin" | "president" | "chief";
+
+interface StrictRbacEntry {
+  role: StrictRole;
+  allowedBuildings: BuildingId[];
+  canEdit: boolean;
+  label: string;
+}
+
+const STRICT_RBAC_BY_EMAIL: Record<string, StrictRbacEntry> = {
+  "haddanemohamed17@gmail.com": {
+    role: "admin",
+    allowedBuildings: [1, 2, 3, 4, 5],
+    canEdit: true,
+    label: "المدير العام",
+  },
+  "kadermeddad036@gmail.com": {
+    role: "president",
+    allowedBuildings: [1, 2, 3, 4, 5],
+    canEdit: false,
+    label: "رئيس الجمعية (قراءة فقط)",
+  },
+  "haddane150@gmail.com": {
+    role: "chief",
+    allowedBuildings: [1],
+    canEdit: true,
+    label: "رئيس العمارة 1",
+  },
+  "ramouldaoud6@gmail.com": {
+    role: "chief",
+    allowedBuildings: [2],
+    canEdit: true,
+    label: "رئيس العمارة 2",
+  },
+  "samirceta@gmail.com": {
+    role: "chief",
+    allowedBuildings: [3],
+    canEdit: true,
+    label: "رئيس العمارة 3",
+  },
+  "mebrekali09@gmail.com": {
+    role: "chief",
+    allowedBuildings: [4],
+    canEdit: true,
+    label: "رئيس العمارة 4",
+  },
+  "gestionnaireapc3814@gmail.com": {
+    role: "chief",
+    allowedBuildings: [5],
+    canEdit: true,
+    label: "رئيس العمارة 5",
+  },
+};
+
+function resolveStrictRbac(
+  email: string | undefined,
+  fallbackRole?: "building_head" | "president" | "tech_coordinator",
+  fallbackBuildingId?: BuildingId
+): StrictRbacEntry | null {
+  const normalized = (email || "").trim().toLowerCase();
+  if (normalized && STRICT_RBAC_BY_EMAIL[normalized]) {
+    return STRICT_RBAC_BY_EMAIL[normalized];
+  }
+
+  if (fallbackRole === "tech_coordinator") {
+    return {
+      role: "admin",
+      allowedBuildings: [1, 2, 3, 4, 5],
+      canEdit: true,
+      label: "المدير العام",
+    };
+  }
+  if (fallbackRole === "president") {
+    return {
+      role: "president",
+      allowedBuildings: [1, 2, 3, 4, 5],
+      canEdit: false,
+      label: "رئيس الجمعية (قراءة فقط)",
+    };
+  }
+  if (fallbackRole === "building_head" && fallbackBuildingId) {
+    return {
+      role: "chief",
+      allowedBuildings: [fallbackBuildingId],
+      canEdit: true,
+      label: `رئيس العمارة ${fallbackBuildingId}`,
+    };
+  }
+  return null;
+}
+
 export default function App() {
   const store = useAppStore() as StoreWithSyncHelpers;
   const isOnline = useOnlineStatus();
@@ -100,6 +191,46 @@ export default function App() {
 
   const localMutationLockUntilRef = useRef<Record<number, number>>({});
 
+  const strictRbac = useMemo(
+    () =>
+      resolveStrictRbac(
+        authAccount?.email,
+        authAccount?.role,
+        authAccount?.assignedBuildingId
+      ),
+    [authAccount?.email, authAccount?.role, authAccount?.assignedBuildingId]
+  );
+
+  const isChief = strictRbac?.role === "chief";
+  const isPresidentReadOnly = strictRbac?.role === "president";
+  const allowedBuildingIds = useMemo(
+    () => strictRbac?.allowedBuildings ?? [],
+    [strictRbac]
+  );
+  const assignedBuildingId: BuildingId | undefined =
+    isChief && allowedBuildingIds.length > 0 ? allowedBuildingIds[0] : undefined;
+
+  const effectiveBuildingId: BuildingId = useMemo(() => {
+    if (!strictRbac) return 1;
+    if (isChief && assignedBuildingId) return assignedBuildingId;
+    if (allowedBuildingIds.includes(db.selectedBuildingId)) {
+      return db.selectedBuildingId;
+    }
+    return allowedBuildingIds[0] ?? 1;
+  }, [strictRbac, isChief, assignedBuildingId, allowedBuildingIds, db.selectedBuildingId]);
+
+  const effectivePermissions = useMemo(
+    () => ({
+      canViewAllBuildings: !isChief,
+      canEditResidents: Boolean(strictRbac?.canEdit && permissions.canEditResidents),
+      canRecordPayments: Boolean(strictRbac?.canEdit && permissions.canRecordPayments),
+      canEditExpenses: Boolean(strictRbac?.canEdit && permissions.canEditExpenses),
+      canEditSettings: Boolean(strictRbac?.canEdit && permissions.canEditSettings),
+      canCancelReceipts: Boolean(strictRbac?.canEdit && permissions.canCancelReceipts),
+    }),
+    [strictRbac, isChief, permissions]
+  );
+
   const markLocalMutationLock = useCallback((buildingId: BuildingId, ms = 2500) => {
     localMutationLockUntilRef.current[buildingId] = Date.now() + ms;
   }, []);
@@ -114,20 +245,41 @@ export default function App() {
     return () => window.clearTimeout(id);
   }, [toast]);
 
-  const activeBuilding = db.buildings[db.selectedBuildingId] || db.buildings[1];
+  // إجبار العمارة المسموحة في المتجر إذا حاول المستخدم تغييرها
+  useEffect(() => {
+    if (!isAuthenticated || !strictRbac) return;
+    if (db.selectedBuildingId !== effectiveBuildingId) {
+      store.selectBuilding(effectiveBuildingId);
+    }
+  }, [isAuthenticated, strictRbac, db.selectedBuildingId, effectiveBuildingId, store]);
+
+  const selectBuildingSafe = useCallback(
+    (id: BuildingId) => {
+      if (!strictRbac) return;
+      if (!allowedBuildingIds.includes(id)) {
+        showToast(`غير مسموح لك بالوصول إلى العمارة ${id}`);
+        store.selectBuilding(effectiveBuildingId);
+        return;
+      }
+      store.selectBuilding(id);
+    },
+    [strictRbac, allowedBuildingIds, effectiveBuildingId, store, showToast]
+  );
+
+  const activeBuilding = db.buildings[effectiveBuildingId] || db.buildings[1];
   const activeMonth = db.settings.activeMonth;
 
   const buildingsList = useMemo(
-    () => BUILDING_IDS.map((id) => db.buildings[id]).filter(Boolean),
-    [db.buildings]
+    () => allowedBuildingIds.map((id) => db.buildings[id]).filter(Boolean),
+    [allowedBuildingIds, db.buildings]
   );
 
   const summaries = useMemo(
     () =>
-      BUILDING_IDS.map((id) =>
+      allowedBuildingIds.map((id) =>
         computeBuildingMonthSummary(db.buildings[id], activeMonth, db.settings)
       ),
-    [db.buildings, activeMonth, db.settings]
+    [allowedBuildingIds, db.buildings, activeMonth, db.settings]
   );
 
   const totals = useMemo(
@@ -138,40 +290,50 @@ export default function App() {
   const alertCounts = useMemo(() => {
     const counts = {} as Record<BuildingId, number>;
     for (const id of BUILDING_IDS) {
+      if (!allowedBuildingIds.includes(id)) {
+        counts[id] = 0;
+        continue;
+      }
       counts[id] = computeBuildingArrears(db.buildings[id], activeMonth, db.settings).alertCount;
     }
     return counts;
-  }, [db.buildings, activeMonth, db.settings]);
+  }, [allowedBuildingIds, db.buildings, activeMonth, db.settings]);
 
-  const selectedAlerts = alertCounts[db.selectedBuildingId] || 0;
+  const selectedAlerts = alertCounts[effectiveBuildingId] || 0;
   const totalAlertsAcrossBuildings = useMemo(
-    () => BUILDING_IDS.reduce((acc, id) => acc + (alertCounts[id] || 0), 0),
-    [alertCounts]
+    () => allowedBuildingIds.reduce((acc, id) => acc + (alertCounts[id] || 0), 0),
+    [allowedBuildingIds, alertCounts]
   );
 
   useEffect(() => {
     if (!activeReceiptModal) return;
+    if (!allowedBuildingIds.includes(activeReceiptModal.buildingId)) {
+      setActiveReceiptModal(null);
+      return;
+    }
     const bld = db.buildings[activeReceiptModal.buildingId];
     if (!bld) return;
     const latest = bld.receipts.find((r) => r.id === activeReceiptModal.id);
     if (latest && latest !== activeReceiptModal) {
       setActiveReceiptModal(latest);
     }
-  }, [db.buildings, activeReceiptModal]);
+  }, [db.buildings, activeReceiptModal, allowedBuildingIds]);
 
+  // اشتراك Firestore مقيد بالعمارات المسموحة فقط
   useEffect(() => {
-    if (!isAuthenticated || !isOnline) return;
+    if (!isAuthenticated || !isOnline || !strictRbac) return;
     if (!store.applyRemoteBuildingSnapshot) return;
 
     const applyRemote = store.applyRemoteBuildingSnapshot;
-    const unsubscribe = subscribeAllBuildingsRealtime(BUILDING_IDS, (buildingId, remoteData) => {
+    const unsubscribe = subscribeAllBuildingsRealtime(allowedBuildingIds, (buildingId, remoteData) => {
+      if (!allowedBuildingIds.includes(buildingId)) return;
       const lockUntil = localMutationLockUntilRef.current[buildingId] || 0;
       if (Date.now() < lockUntil) return;
       applyRemote(buildingId, remoteData);
     });
 
     return () => unsubscribe();
-  }, [isAuthenticated, isOnline, store.applyRemoteBuildingSnapshot]);
+  }, [isAuthenticated, isOnline, strictRbac, allowedBuildingIds, store.applyRemoteBuildingSnapshot]);
 
   const handleFirebaseSignIn = useCallback(
     async (
@@ -180,25 +342,43 @@ export default function App() {
       remember: boolean,
       accountId: AccountId
     ): Promise<{ ok: boolean; error?: string }> => {
+      const normalizedEmail = email.trim().toLowerCase();
+      const rbacEntry = STRICT_RBAC_BY_EMAIL[normalizedEmail];
+      if (!rbacEntry) {
+        return { ok: false, error: "هذا البريد الإلكتروني غير مصرّح له بالوصول إلى التطبيق." };
+      }
+
       const authRes = await signInWithFirebaseRole(email, password, accountId);
       if (!authRes.ok || !authRes.uid || !authRes.profile) {
         return { ok: false, error: authRes.error || t.invalidCredentialsMsg };
       }
 
+      const mappedRole =
+        rbacEntry.role === "admin"
+          ? "tech_coordinator"
+          : rbacEntry.role === "president"
+            ? "president"
+            : "building_head";
+      const mappedBuilding =
+        rbacEntry.role === "chief" ? rbacEntry.allowedBuildings[0] : authRes.profile.assignedBuildingId;
+
       if (store.setFirebaseSession) {
         store.setFirebaseSession({
           uid: authRes.uid,
-          email: authRes.email || email.trim().toLowerCase(),
+          email: normalizedEmail,
           accountId,
-          role: authRes.profile.role,
-          assignedBuildingId: authRes.profile.assignedBuildingId,
-          displayName: authRes.profile.displayName,
+          role: mappedRole,
+          assignedBuildingId: mappedBuilding,
+          displayName: rbacEntry.label,
           remember,
         });
+        if (rbacEntry.role === "chief" && mappedBuilding) {
+          store.selectBuilding(mappedBuilding);
+        }
         return { ok: true };
       }
 
-      return store.signIn(authRes.email || email, password, remember, accountId);
+      return store.signIn(normalizedEmail, password, remember, accountId);
     },
     [store, t.invalidCredentialsMsg]
   );
@@ -207,15 +387,16 @@ export default function App() {
     await requestInternalPasswordReset(email);
   }, []);
 
-  const isBuildingHead = authAccount?.role === "building_head";
-  const assignedBuildingId = authAccount?.assignedBuildingId;
-
   const handleUpdateApartment = useCallback(
     (aptNumber: number, patch: Partial<ApartmentRecord>) => {
-      markLocalMutationLock(db.selectedBuildingId);
+      if (!effectivePermissions.canEditResidents) {
+        showToast("هذا الحساب في وضع القراءة فقط ولا يملك صلاحية التعديل.");
+        return;
+      }
+      markLocalMutationLock(effectiveBuildingId);
       store.updateApartment(aptNumber, patch);
     },
-    [db.selectedBuildingId, markLocalMutationLock, store]
+    [effectivePermissions.canEditResidents, effectiveBuildingId, markLocalMutationLock, store, showToast]
   );
 
   const handleRecordPayment = useCallback(
@@ -226,33 +407,33 @@ export default function App() {
       method: "cash" | "baridimob" | "transfer";
       note?: string;
     }) => {
-      markLocalMutationLock(db.selectedBuildingId);
+      if (!effectivePermissions.canRecordPayments) {
+        return { ok: false, error: "هذا الحساب في وضع القراءة فقط ولا يملك صلاحية تسجيل الدفعات." };
+      }
+      markLocalMutationLock(effectiveBuildingId);
       return store.recordPayment(input);
     },
-    [db.selectedBuildingId, markLocalMutationLock, store]
+    [effectivePermissions.canRecordPayments, effectiveBuildingId, markLocalMutationLock, store]
   );
 
   const handleSaveOpeningBalances = useCallback(
     async (balances: Record<string, number>) => {
-      for (const id of BUILDING_IDS) {
+      if (!effectivePermissions.canEditSettings) {
+        showToast("غير مسموح بتعديل الأرصدة الافتتاحية لهذا الحساب.");
+        return;
+      }
+      for (const id of allowedBuildingIds) {
         const key = String(id);
         if (!(key in balances)) continue;
-
-        const canEditThisBuilding =
-          authAccount?.role === "tech_coordinator" ||
-          (authAccount?.role === "building_head" && assignedBuildingId === id);
-        if (!canEditThisBuilding) continue;
-
         const val = Number(balances[key]);
         if (!Number.isFinite(val)) continue;
-
         markLocalMutationLock(id);
         if (store.updateBuildingOpeningBalance) {
           store.updateBuildingOpeningBalance(id, val);
         }
       }
     },
-    [authAccount?.role, assignedBuildingId, markLocalMutationLock, store]
+    [effectivePermissions.canEditSettings, allowedBuildingIds, markLocalMutationLock, store, showToast]
   );
 
   const handleUpdateApartmentStatus = useCallback(
@@ -261,17 +442,29 @@ export default function App() {
       aptNumber: number,
       patch: Partial<Pick<ApartmentRecord, "status" | "exemptReason">>
     ) => {
+      if (!effectivePermissions.canEditResidents) {
+        showToast("غير مسموح بتعديل حالة الشقق لهذا الحساب.");
+        return;
+      }
+      if (!allowedBuildingIds.includes(buildingId)) {
+        showToast(`غير مسموح بتعديل العمارة ${buildingId}.`);
+        return;
+      }
       markLocalMutationLock(buildingId);
       if (store.updateApartmentForBuilding) {
         store.updateApartmentForBuilding(buildingId, aptNumber, patch);
         return;
       }
-      if (db.selectedBuildingId !== buildingId) {
-        store.selectBuilding(buildingId);
-      }
+      store.selectBuilding(buildingId);
       store.updateApartment(aptNumber, patch);
     },
-    [db.selectedBuildingId, markLocalMutationLock, store]
+    [
+      effectivePermissions.canEditResidents,
+      allowedBuildingIds,
+      markLocalMutationLock,
+      store,
+      showToast,
+    ]
   );
 
   const triggerPrint = useCallback((payload: PrintPayload) => {
@@ -294,16 +487,17 @@ export default function App() {
 
   const handlePrintStatement = useCallback(
     (allBuildings: boolean) => {
-      const summary = allBuildings
+      const allowAll = allBuildings && !isChief;
+      const summary = allowAll
         ? totals
         : computeBuildingMonthSummary(activeBuilding, activeMonth, db.settings);
-      const expenses = allBuildings
-        ? BUILDING_IDS.flatMap((id) =>
+      const expenses = allowAll
+        ? allowedBuildingIds.flatMap((id) =>
             db.buildings[id].expenses.filter((e) => e.month === activeMonth)
           )
         : activeBuilding.expenses.filter((e) => e.month === activeMonth);
-      const receipts = allBuildings
-        ? BUILDING_IDS.flatMap((id) =>
+      const receipts = allowAll
+        ? allowedBuildingIds.flatMap((id) =>
             db.buildings[id].receipts.filter((r) => r.recordedMonth === activeMonth)
           )
         : activeBuilding.receipts.filter((r) => r.recordedMonth === activeMonth);
@@ -312,12 +506,12 @@ export default function App() {
         kind: "statement",
         summary,
         buildingName: getBuildingDisplayName(activeBuilding.id, lang),
-        allBuildings,
+        allBuildings: allowAll,
         expenses,
         receipts,
       });
     },
-    [totals, activeBuilding, activeMonth, db.settings, db.buildings, lang, triggerPrint]
+    [isChief, totals, activeBuilding, activeMonth, db.settings, db.buildings, allowedBuildingIds, lang, triggerPrint]
   );
 
   const handlePrintNoticeboard = useCallback(
@@ -330,9 +524,14 @@ export default function App() {
       periodKind: PeriodKind;
       hideNames: boolean;
     }) => {
+      const safeScope: BuildingId | "all" =
+        isChief && assignedBuildingId
+          ? assignedBuildingId
+          : scopeBuildingId;
+
       const report = computePeriodReport(
         buildingsList,
-        scopeBuildingId,
+        safeScope,
         periodKind,
         activeMonth,
         db.settings
@@ -344,7 +543,7 @@ export default function App() {
         fundName: db.settings.fundName || t.appName,
       });
     },
-    [buildingsList, activeMonth, db.settings, t.appName, triggerPrint]
+    [isChief, assignedBuildingId, buildingsList, activeMonth, db.settings, t.appName, triggerPrint]
   );
 
   const handleReceiptIssued = useCallback((receipt: ReceiptRecord) => {
@@ -387,7 +586,28 @@ export default function App() {
     );
   }
 
+  if (!strictRbac) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#f4f6f9] p-6" dir="rtl">
+        <div className="bg-white border border-rose-200 rounded-2xl p-6 max-w-md text-center space-y-3">
+          <div className="font-bold text-rose-700 text-base">حساب غير مصرّح له</div>
+          <p className="text-xs text-slate-600">
+            البريد الإلكتروني ({authAccount?.email || "غير معروف"}) غير مرتبط بأي صلاحية في النظام.
+          </p>
+          <button
+            type="button"
+            onClick={handleSignOut}
+            className="h-9 px-4 rounded-lg bg-[#0f2942] text-white text-xs font-semibold"
+          >
+            تسجيل الخروج
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   const activeAccountLabel =
+    strictRbac.label ||
     authAccount?.displayName ||
     (lang === "fr"
       ? ACCOUNT_META[selectedAccountId].labelFr
@@ -396,7 +616,7 @@ export default function App() {
         : ACCOUNT_META[selectedAccountId].labelAr);
 
   const navBadgeAlerts =
-    activeTab === "dashboard" && permissions.canViewAllBuildings
+    activeTab === "dashboard" && effectivePermissions.canViewAllBuildings
       ? totalAlertsAcrossBuildings
       : selectedAlerts;
 
@@ -440,14 +660,14 @@ export default function App() {
             </div>
             <div className="grid grid-cols-5 gap-1">
               {BUILDING_IDS.map((id) => {
-                const active = db.selectedBuildingId === id;
-                const locked = isBuildingHead && assignedBuildingId !== id;
+                const active = effectiveBuildingId === id;
+                const locked = !allowedBuildingIds.includes(id);
                 return (
                   <button
                     key={id}
                     type="button"
                     disabled={locked}
-                    onClick={() => store.selectBuilding(id)}
+                    onClick={() => selectBuildingSafe(id)}
                     className={`h-9 rounded-md text-xs font-bold font-mono tabular-nums transition-colors ${
                       active
                         ? "bg-white text-[#0f2942]"
@@ -532,19 +752,19 @@ export default function App() {
               </button>
 
               <span className="font-bold text-sm text-[#0f2942] whitespace-nowrap truncate">
-                {getBuildingDisplayName(db.selectedBuildingId, lang)} · {activeMonth}
+                {getBuildingDisplayName(effectiveBuildingId, lang)} · {activeMonth}
               </span>
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
               <select
-                value={db.selectedBuildingId}
-                disabled={isBuildingHead}
-                onChange={(e) => store.selectBuilding(Number(e.target.value) as BuildingId)}
+                value={effectiveBuildingId}
+                disabled={isChief}
+                onChange={(e) => selectBuildingSafe(Number(e.target.value) as BuildingId)}
                 aria-label={t.common.building}
                 className="lg:hidden h-8 px-2 rounded-md border border-[#d1d7df] bg-[#f8fafc] text-xs font-semibold text-[#0f2942] disabled:opacity-60"
               >
-                {BUILDING_IDS.map((id) => (
+                {allowedBuildingIds.map((id) => (
                   <option key={id} value={id}>
                     {id}
                   </option>
@@ -568,23 +788,34 @@ export default function App() {
             </div>
           </header>
 
+          {isPresidentReadOnly && (
+            <div className="bg-amber-50 border-b border-amber-200 text-amber-900 text-xs font-semibold px-4 py-2 text-center">
+              وضع القراءة فقط: يمكنك الاطلاع على جميع العمارات دون تعديل أو تسجيل دفعات أو حذف.
+            </div>
+          )}
+
           <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7 pb-24 lg:pb-10">
             {activeTab === "dashboard" && (
               <BuildingsDashboard
                 t={t}
                 lang={lang}
                 activeMonth={activeMonth}
-                selectedBuildingId={db.selectedBuildingId}
+                selectedBuildingId={effectiveBuildingId}
                 summaries={summaries}
                 totals={totals}
                 alertCounts={alertCounts}
                 onSelectBuilding={(id, goToTab) => {
-                  store.selectBuilding(id);
+                  if (!allowedBuildingIds.includes(id)) {
+                    showToast(`غير مسموح لك بالوصول إلى العمارة ${id}`);
+                    return;
+                  }
+                  selectBuildingSafe(id);
                   if (goToTab) handleNavigate(goToTab);
                 }}
                 onNavigate={handleNavigate}
                 onChangeMonth={(month) => {
-                  markLocalMutationLock(db.selectedBuildingId);
+                  if (!effectivePermissions.canEditSettings) return;
+                  markLocalMutationLock(effectiveBuildingId);
                   store.updateSettings({ activeMonth: month });
                 }}
               />
@@ -596,11 +827,14 @@ export default function App() {
                 lang={lang}
                 building={activeBuilding}
                 settings={db.settings}
-                canEditResidents={permissions.canEditResidents}
-                canRecordPayments={permissions.canRecordPayments}
+                canEditResidents={effectivePermissions.canEditResidents}
+                canRecordPayments={effectivePermissions.canRecordPayments}
                 preselectedAptForPayment={preselectedApt}
                 onClearPreselectedApt={() => setPreselectedApt(null)}
-                onToggleShowAllMonths={(val) => store.updateSettings({ showAllMonths: val })}
+                onToggleShowAllMonths={(val) => {
+                  if (!effectivePermissions.canEditSettings) return;
+                  store.updateSettings({ showAllMonths: val });
+                }}
                 onUpdateApartment={handleUpdateApartment}
                 onRecordPayment={handleRecordPayment}
                 onReceiptIssued={handleReceiptIssued}
@@ -615,10 +849,17 @@ export default function App() {
                 building={activeBuilding}
                 settings={db.settings}
                 onPayNow={(aptNo) => {
+                  if (!effectivePermissions.canRecordPayments) {
+                    showToast("هذا الحساب في وضع القراءة فقط.");
+                    return;
+                  }
                   setPreselectedApt(aptNo);
                   handleNavigate("residents");
                 }}
-                onSwitchToStartMonth={(month) => store.updateSettings({ activeMonth: month })}
+                onSwitchToStartMonth={(month) => {
+                  if (!effectivePermissions.canEditSettings) return;
+                  store.updateSettings({ activeMonth: month });
+                }}
               />
             )}
 
@@ -639,13 +880,17 @@ export default function App() {
                 lang={lang}
                 building={activeBuilding}
                 activeMonth={activeMonth}
-                canEdit={permissions.canEditExpenses}
+                canEdit={effectivePermissions.canEditExpenses}
                 onAddExpense={(input) => {
-                  markLocalMutationLock(db.selectedBuildingId);
+                  if (!effectivePermissions.canEditExpenses) {
+                    return { ok: false, error: "غير مسموح بإضافة مصاريف." };
+                  }
+                  markLocalMutationLock(effectiveBuildingId);
                   return store.addExpense(input);
                 }}
                 onCancelExpense={(id, reason) => {
-                  markLocalMutationLock(db.selectedBuildingId);
+                  if (!effectivePermissions.canEditExpenses) return;
+                  markLocalMutationLock(effectiveBuildingId);
                   store.cancelExpense(id, reason);
                 }}
                 onToast={showToast}
@@ -677,13 +922,14 @@ export default function App() {
                 db={db}
                 settings={db.settings}
                 queueCount={queueCount}
-                canEditSettings={permissions.canEditSettings}
+                canEditSettings={effectivePermissions.canEditSettings}
                 canSync={isOnline}
                 currentRole={authAccount?.role}
                 assignedBuildingId={assignedBuildingId}
                 onChangeLang={store.setLang}
                 onSaveSettings={(patch) => {
-                  markLocalMutationLock(db.selectedBuildingId);
+                  if (!effectivePermissions.canEditSettings) return;
+                  markLocalMutationLock(effectiveBuildingId);
                   store.updateSettings(patch);
                 }}
                 onSaveOpeningBalances={handleSaveOpeningBalances}
@@ -716,15 +962,15 @@ export default function App() {
               <div className="px-4 py-3 border-b border-white/10">
                 <div className="grid grid-cols-5 gap-1">
                   {BUILDING_IDS.map((id) => {
-                    const locked = isBuildingHead && assignedBuildingId !== id;
+                    const locked = !allowedBuildingIds.includes(id);
                     return (
                       <button
                         key={id}
                         type="button"
                         disabled={locked}
-                        onClick={() => store.selectBuilding(id)}
+                        onClick={() => selectBuildingSafe(id)}
                         className={`h-9 rounded-md text-xs font-bold font-mono ${
-                          db.selectedBuildingId === id
+                          effectiveBuildingId === id
                             ? "bg-white text-[#0f2942]"
                             : locked
                               ? "bg-white/5 text-white/30 cursor-not-allowed"
@@ -828,11 +1074,11 @@ export default function App() {
             settings={db.settings}
             residentName={modalApartment?.residentName}
             residentPhone={modalApartment?.phone}
-            canCancel={permissions.canCancelReceipts}
+            canCancel={effectivePermissions.canCancelReceipts}
             onClose={() => setActiveReceiptModal(null)}
             onPrintReceipt={handlePrintReceipt}
             onCancelReceipt={(id, reason) => {
-              if (!permissions.canCancelReceipts) return;
+              if (!effectivePermissions.canCancelReceipts) return;
               markLocalMutationLock(activeReceiptModal.buildingId);
               store.cancelReceipt(activeReceiptModal.buildingId, id, reason);
               showToast(t.receipts.statusCancelled);
