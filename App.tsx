@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Building2,
@@ -70,7 +70,7 @@ type StoreWithSyncHelpers = ReturnType<typeof useAppStore> & {
   updateApartmentForBuilding?: (
     buildingId: BuildingId,
     aptNumber: number,
-    patch: Partial<Pick<ApartmentRecord, "status" | "exemptReason">>
+    patch: Partial<ApartmentRecord>
   ) => void;
 };
 
@@ -98,6 +98,12 @@ export default function App() {
   const [printPayload, setPrintPayload] = useState<PrintPayload>(null);
   const [toast, setToast] = useState<string>("");
 
+  const localMutationLockUntilRef = useRef<Record<number, number>>({});
+
+  const markLocalMutationLock = useCallback((buildingId: BuildingId, ms = 2500) => {
+    localMutationLockUntilRef.current[buildingId] = Date.now() + ms;
+  }, []);
+
   const showToast = useCallback((msg: string) => {
     setToast(msg);
   }, []);
@@ -108,7 +114,7 @@ export default function App() {
     return () => window.clearTimeout(id);
   }, [toast]);
 
-  const activeBuilding = db.buildings[db.selectedBuildingId];
+  const activeBuilding = db.buildings[db.selectedBuildingId] || db.buildings[1];
   const activeMonth = db.settings.activeMonth;
 
   const buildingsList = useMemo(
@@ -145,9 +151,9 @@ export default function App() {
 
   useEffect(() => {
     if (!activeReceiptModal) return;
-    const latest = db.buildings[activeReceiptModal.buildingId].receipts.find(
-      (r) => r.id === activeReceiptModal.id
-    );
+    const bld = db.buildings[activeReceiptModal.buildingId];
+    if (!bld) return;
+    const latest = bld.receipts.find((r) => r.id === activeReceiptModal.id);
     if (latest && latest !== activeReceiptModal) {
       setActiveReceiptModal(latest);
     }
@@ -159,6 +165,8 @@ export default function App() {
 
     const applyRemote = store.applyRemoteBuildingSnapshot;
     const unsubscribe = subscribeAllBuildingsRealtime(BUILDING_IDS, (buildingId, remoteData) => {
+      const lockUntil = localMutationLockUntilRef.current[buildingId] || 0;
+      if (Date.now() < lockUntil) return;
       applyRemote(buildingId, remoteData);
     });
 
@@ -202,9 +210,30 @@ export default function App() {
   const isBuildingHead = authAccount?.role === "building_head";
   const assignedBuildingId = authAccount?.assignedBuildingId;
 
+  const handleUpdateApartment = useCallback(
+    (aptNumber: number, patch: Partial<ApartmentRecord>) => {
+      markLocalMutationLock(db.selectedBuildingId);
+      store.updateApartment(aptNumber, patch);
+    },
+    [db.selectedBuildingId, markLocalMutationLock, store]
+  );
+
+  const handleRecordPayment = useCallback(
+    (input: {
+      apartmentNumber: number;
+      months: string[];
+      amount: number;
+      method: "cash" | "baridimob" | "transfer";
+      note?: string;
+    }) => {
+      markLocalMutationLock(db.selectedBuildingId);
+      return store.recordPayment(input);
+    },
+    [db.selectedBuildingId, markLocalMutationLock, store]
+  );
+
   const handleSaveOpeningBalances = useCallback(
     async (balances: Record<string, number>) => {
-      let updatedAny = false;
       for (const id of BUILDING_IDS) {
         const key = String(id);
         if (!(key in balances)) continue;
@@ -217,15 +246,13 @@ export default function App() {
         const val = Number(balances[key]);
         if (!Number.isFinite(val)) continue;
 
+        markLocalMutationLock(id);
         if (store.updateBuildingOpeningBalance) {
           store.updateBuildingOpeningBalance(id, val);
-          updatedAny = true;
         }
       }
-
-      if (!updatedAny) return;
     },
-    [authAccount?.role, assignedBuildingId, store]
+    [authAccount?.role, assignedBuildingId, markLocalMutationLock, store]
   );
 
   const handleUpdateApartmentStatus = useCallback(
@@ -234,6 +261,7 @@ export default function App() {
       aptNumber: number,
       patch: Partial<Pick<ApartmentRecord, "status" | "exemptReason">>
     ) => {
+      markLocalMutationLock(buildingId);
       if (store.updateApartmentForBuilding) {
         store.updateApartmentForBuilding(buildingId, aptNumber, patch);
         return;
@@ -243,7 +271,7 @@ export default function App() {
       }
       store.updateApartment(aptNumber, patch);
     },
-    [db.selectedBuildingId, store]
+    [db.selectedBuildingId, markLocalMutationLock, store]
   );
 
   const triggerPrint = useCallback((payload: PrintPayload) => {
@@ -385,7 +413,7 @@ export default function App() {
   const mobileTabs: NavTab[] = ["dashboard", "residents", "arrears", "receipts", "statements"];
 
   const modalBuilding = activeReceiptModal
-    ? db.buildings[activeReceiptModal.buildingId]
+    ? db.buildings[activeReceiptModal.buildingId] || activeBuilding
     : activeBuilding;
   const modalApartment = activeReceiptModal
     ? modalBuilding.apartments.find((a) => a.number === activeReceiptModal.apartmentNumber)
@@ -555,7 +583,10 @@ export default function App() {
                   if (goToTab) handleNavigate(goToTab);
                 }}
                 onNavigate={handleNavigate}
-                onChangeMonth={(month) => store.updateSettings({ activeMonth: month })}
+                onChangeMonth={(month) => {
+                  markLocalMutationLock(db.selectedBuildingId);
+                  store.updateSettings({ activeMonth: month });
+                }}
               />
             )}
 
@@ -570,8 +601,8 @@ export default function App() {
                 preselectedAptForPayment={preselectedApt}
                 onClearPreselectedApt={() => setPreselectedApt(null)}
                 onToggleShowAllMonths={(val) => store.updateSettings({ showAllMonths: val })}
-                onUpdateApartment={store.updateApartment}
-                onRecordPayment={store.recordPayment}
+                onUpdateApartment={handleUpdateApartment}
+                onRecordPayment={handleRecordPayment}
                 onReceiptIssued={handleReceiptIssued}
                 onToast={showToast}
               />
@@ -609,8 +640,14 @@ export default function App() {
                 building={activeBuilding}
                 activeMonth={activeMonth}
                 canEdit={permissions.canEditExpenses}
-                onAddExpense={store.addExpense}
-                onCancelExpense={store.cancelExpense}
+                onAddExpense={(input) => {
+                  markLocalMutationLock(db.selectedBuildingId);
+                  return store.addExpense(input);
+                }}
+                onCancelExpense={(id, reason) => {
+                  markLocalMutationLock(db.selectedBuildingId);
+                  store.cancelExpense(id, reason);
+                }}
                 onToast={showToast}
               />
             )}
@@ -645,7 +682,10 @@ export default function App() {
                 currentRole={authAccount?.role}
                 assignedBuildingId={assignedBuildingId}
                 onChangeLang={store.setLang}
-                onSaveSettings={store.updateSettings}
+                onSaveSettings={(patch) => {
+                  markLocalMutationLock(db.selectedBuildingId);
+                  store.updateSettings(patch);
+                }}
                 onSaveOpeningBalances={handleSaveOpeningBalances}
                 onUpdateApartmentStatus={handleUpdateApartmentStatus}
                 onSyncBackup={store.triggerCloudSync}
@@ -793,6 +833,7 @@ export default function App() {
             onPrintReceipt={handlePrintReceipt}
             onCancelReceipt={(id, reason) => {
               if (!permissions.canCancelReceipts) return;
+              markLocalMutationLock(activeReceiptModal.buildingId);
               store.cancelReceipt(activeReceiptModal.buildingId, id, reason);
               showToast(t.receipts.statusCancelled);
             }}
