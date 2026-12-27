@@ -87,6 +87,8 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
     return scoped.length ? scoped : allYearMonths;
   }, [allYearMonths, settings.showAllMonths, settings.startMonth, settings.activeMonth, year]);
 
+  const effectiveFee = Number(settings.monthlyFee) || 0;
+
   const openPayModal = (apt: ApartmentRecord, initial?: string[]) => {
     const unpaid = visibleMonths.filter((m) => !apt.payments?.[m]);
     setPayApt(apt);
@@ -124,7 +126,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
       residentName: editName.trim(),
       phone: editPhone.trim(),
     });
-    onToast(`تم حفظ بيانات الشقة ${editingApt.number}`);
+    onToast(`تم حفظ بيانات شقة ${editingApt.number}`);
     setEditingApt(null);
   };
 
@@ -137,24 +139,31 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
   const confirmPayment = (e: React.FormEvent) => {
     e.preventDefault();
     if (!payApt || !canRecordPayments || selectedMonths.length === 0) return;
-    const amount = selectedMonths.length * settings.monthlyFee;
+
+    const sortedMonths = [...selectedMonths].sort();
+    const amount = sortedMonths.length * effectiveFee;
+
     const res = onRecordPayment({
       apartmentNumber: payApt.number,
-      months: selectedMonths,
+      months: sortedMonths,
       amount,
       method,
       note: note.trim() || undefined,
     });
+
     if (!res.ok) {
       onToast(res.error || t.common.error);
       return;
     }
+
     onToast(t.residents.paymentSaved);
     setPayApt(null);
     if (res.receipt) {
       onReceiptIssued(res.receipt);
     }
   };
+
+  const totalSelectedAmount = selectedMonths.length * effectiveFee;
 
   return (
     <div className="space-y-4">
@@ -194,7 +203,6 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
           <tbody className="divide-y divide-[#eef2f6]">
             {filtered.map((apt) => {
               const unpaidCount = visibleMonths.filter((m) => !apt.payments?.[m]).length;
-              const isExempt = apt.status === "exempt";
 
               return (
                 <tr key={apt.number} className="hover:bg-[#f8fafc] transition-colors">
@@ -228,19 +236,17 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                     </div>
                   </td>
                   <td className="py-3 px-4 whitespace-nowrap font-mono tabular-nums text-[#334155]">
-                    {formatCurrency(unpaidCount * settings.monthlyFee, lang)}
+                    {formatCurrency(unpaidCount * effectiveFee, lang)}
                   </td>
                   <td className="py-3 px-4 whitespace-nowrap text-center">
                     <span
                       className={`inline-flex items-center justify-center min-w-[28px] h-6 px-2 rounded-full font-mono tabular-nums font-bold ${
-                        isExempt
-                          ? "bg-amber-100 text-amber-900"
-                          : unpaidCount === 0
-                            ? "bg-emerald-50 text-emerald-700"
-                            : "bg-amber-50 text-amber-800"
+                        unpaidCount === 0
+                          ? "bg-emerald-50 text-emerald-700"
+                          : "bg-amber-50 text-amber-800"
                       }`}
                     >
-                      {isExempt ? "معفى" : unpaidCount}
+                      {unpaidCount}
                     </span>
                   </td>
                   <td className="py-3 px-4 whitespace-nowrap font-mono text-[#475569]">
@@ -325,6 +331,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
+
             <div className="grid grid-cols-3 gap-1.5 text-xs">
               {allYearMonths.map((m) => {
                 const paid = Boolean(payApt.payments?.[m]);
@@ -335,12 +342,12 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                     type="button"
                     disabled={paid}
                     onClick={() => toggleMonth(m)}
-                    className={`h-8 rounded-lg font-mono border ${
+                    className={`h-8 rounded-lg font-mono border transition-colors ${
                       paid
-                        ? "bg-emerald-50 text-emerald-700 border-emerald-200 opacity-60"
+                        ? "bg-emerald-50 text-emerald-700 border-emerald-200 opacity-60 cursor-not-allowed"
                         : active
                           ? "bg-[#4f46e5] text-white border-[#4f46e5]"
-                          : "bg-slate-50 text-slate-700 border-slate-200"
+                          : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
                     }`}
                   >
                     {getMonthLabelLocal(m, lang)}
@@ -348,6 +355,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                 );
               })}
             </div>
+
             <div className="grid grid-cols-2 gap-2 text-xs">
               <select
                 value={method}
@@ -366,9 +374,16 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                 className="h-9 px-2.5 rounded-lg border border-slate-300"
               />
             </div>
+
+            {effectiveFee === 0 && (
+              <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5">
+                المساهمة الشهرية الحالية 0 دج — راجع «الإعدادات» لضبط المبلغ الشهري إذا لزم.
+              </div>
+            )}
+
             <div className="flex items-center justify-between pt-2 border-t text-xs">
               <span className="font-bold text-[#0f2942]">
-                المبلغ: {formatCurrency(selectedMonths.length * settings.monthlyFee, lang)}
+                المبلغ: {formatCurrency(totalSelectedAmount, lang)}
               </span>
               <div className="flex gap-2">
                 <button
