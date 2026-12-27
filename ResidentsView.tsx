@@ -21,10 +21,7 @@ interface ResidentsViewProps {
   preselectedAptForPayment: number | null;
   onClearPreselectedApt: () => void;
   onToggleShowAllMonths: (val: boolean) => void;
-  onUpdateApartment: (
-    aptNumber: number,
-    patch: Partial<ApartmentRecord>
-  ) => void;
+  onUpdateApartment: (aptNumber: number, patch: Partial<ApartmentRecord>) => void;
   onRecordPayment: (input: {
     apartmentNumber: number;
     months: string[];
@@ -37,8 +34,18 @@ interface ResidentsViewProps {
 }
 
 const MONTH_NAMES_AR = [
-  "جانفي", "فيفري", "مارس", "أفريل", "ماي", "جوان",
-  "جويلية", "أوت", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر",
+  "جانفي",
+  "فيفري",
+  "مارس",
+  "أفريل",
+  "ماي",
+  "جوان",
+  "جويلية",
+  "أوت",
+  "سبتمبر",
+  "أكتوبر",
+  "نوفمبر",
+  "ديسمبر",
 ];
 
 function getMonthLabelLocal(monthKey: string, lang: Lang): string {
@@ -89,12 +96,25 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
 
   const effectiveFee = Number(settings.monthlyFee) || 0;
 
-  const openPayModal = (apt: ApartmentRecord, initial?: string[]) => {
-    const unpaid = visibleMonths.filter((m) => !apt.payments?.[m]);
+  const openPayModal = (apt: ApartmentRecord, extraMonths?: string[]) => {
+    const active = settings.activeMonth || `${year}-12`;
+    const initialSet = new Set<string>();
+
+    if (!apt.payments?.[active]) {
+      initialSet.add(active);
+    }
+    if (extraMonths) {
+      for (const m of extraMonths) {
+        if (!apt.payments?.[m]) initialSet.add(m);
+      }
+    }
+    if (initialSet.size === 0) {
+      const firstUnpaid = visibleMonths.find((m) => !apt.payments?.[m]);
+      initialSet.add(firstUnpaid || active);
+    }
+
     setPayApt(apt);
-    setSelectedMonths(
-      initial?.length ? initial : unpaid.length ? [unpaid[0]] : [settings.activeMonth]
-    );
+    setSelectedMonths(Array.from(initialSet).sort());
     setMethod("cash");
     setNote("");
   };
@@ -132,7 +152,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
 
   const toggleMonth = (m: string) => {
     setSelectedMonths((prev) =>
-      prev.includes(m) ? prev.filter((x) => x !== m) : [...prev, m]
+      prev.includes(m) ? prev.filter((x) => x !== m) : [...prev, m].sort()
     );
   };
 
@@ -157,10 +177,22 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
     }
 
     onToast(t.residents.paymentSaved);
+    const completedApt = payApt;
     setPayApt(null);
-    if (res.receipt) {
-      onReceiptIssued(res.receipt);
-    }
+
+    const receiptToShow: ReceiptRecord = res.receipt || {
+      id: `RCP-${building.id}-${completedApt.number}-${Date.now()}`,
+      buildingId: building.id,
+      apartmentNumber: completedApt.number,
+      months: sortedMonths,
+      amount,
+      method,
+      recordedMonth: settings.activeMonth || sortedMonths[sortedMonths.length - 1],
+      issuedAt: new Date().toISOString(),
+      note: note.trim() || undefined,
+    };
+
+    onReceiptIssued(receiptToShow);
   };
 
   const totalSelectedAmount = selectedMonths.length * effectiveFee;
@@ -197,7 +229,9 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
               <th className="py-3 px-4 text-center font-semibold">أشهر غير مدفوعة</th>
               <th className="py-3 px-4 text-left font-semibold">رقم الهاتف (واتساب)</th>
               <th className="py-3 px-4 text-right font-semibold">اسم الساكن</th>
-              <th className="py-3 px-4 text-right font-semibold">الشقة</th>
+              <th className="sticky right-0 z-10 py-3 px-4 text-right font-semibold bg-[#f8fafc] border-l border-[#e2e8f0] shadow-[-4px_0_8px_-4px_rgba(15,41,66,0.12)]">
+                الشقة
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#eef2f6]">
@@ -205,7 +239,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
               const unpaidCount = visibleMonths.filter((m) => !apt.payments?.[m]).length;
 
               return (
-                <tr key={apt.number} className="hover:bg-[#f8fafc] transition-colors">
+                <tr key={apt.number} className="group hover:bg-[#f8fafc] transition-colors">
                   <td className="py-3 px-4 whitespace-nowrap">
                     <div className="flex items-center gap-1.5">
                       {canRecordPayments && (
@@ -255,7 +289,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                   <td className="py-3 px-4 whitespace-nowrap text-right text-[#0f2942] font-medium">
                     {apt.residentName || "غير مسمّى"}
                   </td>
-                  <td className="py-3 px-4 whitespace-nowrap text-right font-bold text-[#0f2942]">
+                  <td className="sticky right-0 z-10 py-3 px-4 whitespace-nowrap text-right font-bold text-[#0f2942] bg-white group-hover:bg-[#f8fafc] border-l border-[#eef2f6] shadow-[-4px_0_8px_-4px_rgba(15,41,66,0.12)]">
                     شقة {apt.number}
                   </td>
                 </tr>
@@ -326,7 +360,14 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
             className="bg-white rounded-2xl border border-slate-200 w-full max-w-md p-5 space-y-4"
           >
             <div className="flex items-center justify-between border-b pb-2">
-              <h2 className="text-sm font-bold text-[#0f2942]">تسجيل دفعة · شقة {payApt.number}</h2>
+              <div>
+                <h2 className="text-sm font-bold text-[#0f2942]">
+                  تسجيل دفعة · شقة {payApt.number}
+                </h2>
+                <p className="text-[11px] text-[#64748b]">
+                  الشهر الحالي: {getMonthLabelLocal(settings.activeMonth || `${year}-12`, lang)} — يمكنك إضافة أو إزالة أشهر
+                </p>
+              </div>
               <button type="button" onClick={() => setPayApt(null)}>
                 <X className="w-4 h-4" />
               </button>
@@ -336,6 +377,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
               {allYearMonths.map((m) => {
                 const paid = Boolean(payApt.payments?.[m]);
                 const active = selectedMonths.includes(m);
+                const isCurrentMonth = m === settings.activeMonth;
                 return (
                   <button
                     key={m}
@@ -347,7 +389,9 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                         ? "bg-emerald-50 text-emerald-700 border-emerald-200 opacity-60 cursor-not-allowed"
                         : active
                           ? "bg-[#4f46e5] text-white border-[#4f46e5]"
-                          : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                          : isCurrentMonth
+                            ? "bg-indigo-50 text-[#4f46e5] border-indigo-300 font-bold"
+                            : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
                     }`}
                   >
                     {getMonthLabelLocal(m, lang)}
@@ -398,7 +442,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                   disabled={selectedMonths.length === 0}
                   className="h-9 px-4 rounded-lg bg-[#4f46e5] text-white font-semibold disabled:opacity-50"
                 >
-                  تأكيد الدفع
+                  إتمام الدفع
                 </button>
               </div>
             </div>
