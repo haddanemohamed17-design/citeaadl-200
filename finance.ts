@@ -52,18 +52,48 @@ export function getMonthFee(building: BuildingData, month: string, settings: Glo
   return Number(settings.defaultMonthlyFee) || 0;
 }
 
+function normalizeYearMonthKey(raw: string | undefined): string {
+  if (!raw) return "";
+  const cleaned = String(raw).trim();
+  if (isValidYearMonth(cleaned)) return cleaned;
+  const compact = cleaned.replace(/[^0-9]/g, "");
+  if (compact.length >= 6) {
+    const candidate = `${compact.slice(0, 4)}-${compact.slice(4, 6)}`;
+    if (isValidYearMonth(candidate)) return candidate;
+  }
+  return "";
+}
+
 export function buildPaidMonthsIndex(building: BuildingData): Map<number, Set<string>> {
   const map = new Map<number, Set<string>>();
   for (let i = 1; i <= 40; i += 1) {
     map.set(i, new Set<string>());
   }
   for (const r of building.receipts || []) {
-    if (r.status !== "active") continue;
-    const set = map.get(r.apartmentNumber) || new Set<string>();
-    for (const item of r.items || []) {
-      set.add(item.month);
+    if (r.status === "cancelled") continue;
+    const aptNum = Number(r.apartmentNumber);
+    if (!Number.isFinite(aptNum) || aptNum < 1 || aptNum > 40) continue;
+
+    const set = map.get(aptNum) || new Set<string>();
+    const items = Array.isArray(r.items) ? r.items : [];
+    if (items.length > 0) {
+      for (const item of items) {
+        const ym = normalizeYearMonthKey(item.month);
+        if (ym) set.add(ym);
+      }
+    } else {
+      const fromM = normalizeYearMonthKey(r.fromMonth);
+      const toM = normalizeYearMonthKey(r.toMonth);
+      if (fromM && toM && compareMonths(fromM, toM) <= 0) {
+        for (const m of listMonthsBetween(fromM, toM)) {
+          set.add(m);
+        }
+      } else {
+        const recM = normalizeYearMonthKey(r.recordedMonth);
+        if (recM) set.add(recM);
+      }
     }
-    map.set(r.apartmentNumber, set);
+    map.set(aptNum, set);
   }
   return map;
 }
@@ -85,7 +115,7 @@ function getEarliestRelevantMonth(
   }
   for (const r of building.receipts || []) {
     if (
-      r.status === "active" &&
+      r.status !== "cancelled" &&
       isValidYearMonth(r.recordedMonth) &&
       compareMonths(r.recordedMonth, earliest) < 0
     ) {
@@ -115,9 +145,10 @@ function getMonthCashMetrics(building: BuildingData, month: string) {
     }
     activeReceiptsCount += 1;
     for (const item of r.items || []) {
-      if (item.category === "arrears") arrearsCollected += item.amount;
-      else if (item.category === "advance") advanceCollected += item.amount;
-      else currentMonthCollected += item.amount;
+      const amt = Number(item.amount) || 0;
+      if (item.category === "arrears") arrearsCollected += amt;
+      else if (item.category === "advance") advanceCollected += amt;
+      else currentMonthCollected += amt;
     }
   }
 
@@ -333,9 +364,22 @@ export function buildPaymentAllocation(
 }
 
 export function generateReceiptNumber(building: BuildingData, month: string): string {
-  const compact = month.replace("-", "");
-  const count = (building.receipts || []).filter((r) => r.recordedMonth === month).length + 1;
-  return `B${building.id}-${compact}-${String(count).padStart(4, "0")}`;
+  const compact = (month || "").replace("-", "").slice(0, 6) || "000000";
+  const bCode = `B${String(building.id).padStart(2, "0")}`;
+  const prefix = `SND-${bCode}-${compact}-`;
+
+  let maxSeq = 0;
+  for (const r of building.receipts || []) {
+    const no = String(r.receiptNo || "");
+    if (no.startsWith(prefix)) {
+      const tail = Number(no.slice(prefix.length));
+      if (Number.isFinite(tail) && tail > maxSeq) maxSeq = tail;
+    }
+  }
+
+  const monthCount = (building.receipts || []).filter((r) => r.recordedMonth === month).length;
+  const nextSeq = Math.max(maxSeq + 1, monthCount + 1);
+  return `${prefix}${String(nextSeq).padStart(4, "0")}`;
 }
 
 export function computeBuildingArrears(
@@ -570,7 +614,6 @@ export function computePeriodReport(
   const denom = Math.abs(previousPeriodNet);
   const trendPercent = denom > 0 ? Math.round((trendDelta / denom) * 100) : netResult > 0 ? 100 : 0;
 
-  // حالة الشقق في الشهر المرجعي (أو آخر شهر في الفترة)
   const paidApartmentNumbers: number[] = [];
   const exemptApartments: { number: number; name: string; reason?: string }[] = [];
   const vacantApartments: { number: number; name: string }[] = [];
