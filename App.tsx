@@ -88,7 +88,7 @@ const STRICT_RBAC_BY_EMAIL: Record<string, StrictRbacEntry> = {
     role: "admin",
     allowedBuildings: [1, 2, 3, 4, 5],
     canEdit: true,
-    label: "المدير العام",
+    label: "المنسق التقني (مراقبة وصيانة)",
   },
   "kadermeddad036@gmail.com": {
     role: "president",
@@ -143,7 +143,7 @@ function resolveStrictRbac(
       role: "admin",
       allowedBuildings: [1, 2, 3, 4, 5],
       canEdit: true,
-      label: "المدير العام",
+      label: "المنسق التقني (مراقبة وصيانة)",
     };
   }
   if (fallbackRole === "president") {
@@ -194,11 +194,11 @@ export default function App() {
   const strictRbac = useMemo(
     () =>
       resolveStrictRbac(
-        authAccount?.email,
+        authAccount?.username,
         authAccount?.role,
         authAccount?.assignedBuildingId
       ),
-    [authAccount?.email, authAccount?.role, authAccount?.assignedBuildingId]
+    [authAccount?.username, authAccount?.role, authAccount?.assignedBuildingId]
   );
 
   const isChief = strictRbac?.role === "chief";
@@ -245,7 +245,6 @@ export default function App() {
     return () => window.clearTimeout(id);
   }, [toast]);
 
-  // إجبار العمارة المسموحة في المتجر إذا حاول المستخدم تغييرها
   useEffect(() => {
     if (!isAuthenticated || !strictRbac) return;
     if (db.selectedBuildingId !== effectiveBuildingId) {
@@ -319,7 +318,6 @@ export default function App() {
     }
   }, [db.buildings, activeReceiptModal, allowedBuildingIds]);
 
-  // اشتراك Firestore مقيد بالعمارات المسموحة فقط
   useEffect(() => {
     if (!isAuthenticated || !isOnline || !strictRbac) return;
     if (!store.applyRemoteBuildingSnapshot) return;
@@ -592,7 +590,7 @@ export default function App() {
         <div className="bg-white border border-rose-200 rounded-2xl p-6 max-w-md text-center space-y-3">
           <div className="font-bold text-rose-700 text-base">حساب غير مصرّح له</div>
           <p className="text-xs text-slate-600">
-            البريد الإلكتروني ({authAccount?.email || "غير معروف"}) غير مرتبط بأي صلاحية في النظام.
+            البريد الإلكتروني ({authAccount?.username || "غير معروف"}) غير مرتبط بأي صلاحية في النظام.
           </p>
           <button
             type="button"
