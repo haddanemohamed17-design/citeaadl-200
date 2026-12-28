@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { CloudUpload, Save } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { CloudUpload, Save, Smartphone } from "lucide-react";
 import { Dictionary } from "./i18n";
 import {
   ApartmentRecord,
@@ -9,6 +9,7 @@ import {
   Lang,
 } from "./types";
 import { BUILDING_IDS } from "./finance";
+import { PWAInstallButton } from "./PWAInstallButton";
 
 interface SettingsViewProps {
   t: Dictionary;
@@ -32,6 +33,12 @@ interface SettingsViewProps {
   onToast: (msg: string) => void;
 }
 
+function getBuildingOpeningValue(b: AppDatabase["buildings"][BuildingId] | undefined): number {
+  if (!b) return 0;
+  const raw = b.baseOpeningBalance ?? (b as { openingBalance?: number }).openingBalance ?? 0;
+  return Number.isFinite(Number(raw)) ? Number(raw) : 0;
+}
+
 export const SettingsView: React.FC<SettingsViewProps> = ({
   t,
   lang,
@@ -50,8 +57,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onToast,
 }) => {
   const [fundName, setFundName] = useState(settings.fundName || "");
-  const [monthlyFee, setMonthlyFee] = useState(String(settings.monthlyFee ?? 0));
-  const [startMonth, setStartMonth] = useState(settings.startMonth || "2026-01");
+  const [monthlyFee, setMonthlyFee] = useState(
+    String(settings.defaultMonthlyFee ?? settings.monthlyFee ?? 0)
+  );
+  const [startMonth, setStartMonth] = useState(
+    settings.delinquencyStartMonth || settings.startMonth || "2026-01"
+  );
   const [activeMonth, setActiveMonth] = useState(settings.activeMonth || "2026-12");
   const [autoOpenReceiptModal, setAutoOpenReceiptModal] = useState(
     Boolean(settings.autoOpenReceiptModal)
@@ -60,10 +71,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [openingBalances, setOpeningBalances] = useState<Record<string, string>>(() => {
     const map: Record<string, string> = {};
     for (const id of BUILDING_IDS) {
-      map[String(id)] = String(db.buildings[id]?.openingBalance ?? 0);
+      map[String(id)] = String(getBuildingOpeningValue(db.buildings[id]));
     }
     return map;
   });
+
+  const dirtyBalancesRef = useRef<Set<string>>(new Set());
 
   const defaultBldId: BuildingId =
     currentRole === "building_head" && assignedBuildingId
@@ -80,18 +93,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   useEffect(() => {
     setFundName(settings.fundName || "");
-    setMonthlyFee(String(settings.monthlyFee ?? 0));
-    setStartMonth(settings.startMonth || "2026-01");
+    setMonthlyFee(String(settings.defaultMonthlyFee ?? settings.monthlyFee ?? 0));
+    setStartMonth(settings.delinquencyStartMonth || settings.startMonth || "2026-01");
     setActiveMonth(settings.activeMonth || "2026-12");
     setAutoOpenReceiptModal(Boolean(settings.autoOpenReceiptModal));
   }, [settings]);
 
   useEffect(() => {
-    const map: Record<string, string> = {};
-    for (const id of BUILDING_IDS) {
-      map[String(id)] = String(db.buildings[id]?.openingBalance ?? 0);
-    }
-    setOpeningBalances(map);
+    setOpeningBalances((prev) => {
+      const next = { ...prev };
+      for (const id of BUILDING_IDS) {
+        const key = String(id);
+        if (dirtyBalancesRef.current.has(key)) continue;
+        next[key] = String(getBuildingOpeningValue(db.buildings[id]));
+      }
+      return next;
+    });
   }, [db.buildings]);
 
   useEffect(() => {
@@ -110,8 +127,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     const fee = Math.max(0, Number(monthlyFee) || 0);
     onSaveSettings({
       fundName: fundName.trim() || t.appName,
-      monthlyFee: fee,
-      startMonth: startMonth.trim() || "2026-01",
+      defaultMonthlyFee: fee,
+      delinquencyStartMonth: startMonth.trim() || "2026-01",
       activeMonth: activeMonth.trim() || "2026-12",
       autoOpenReceiptModal,
     });
@@ -123,9 +140,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     const numeric: Record<string, number> = {};
     for (const id of BUILDING_IDS) {
       const key = String(id);
-      numeric[key] = Number(openingBalances[key] ?? 0);
+      const parsed = Number(openingBalances[key] ?? 0);
+      numeric[key] = Number.isFinite(parsed) ? parsed : 0;
     }
     await onSaveOpeningBalances(numeric);
+    dirtyBalancesRef.current.clear();
+    setOpeningBalances((prev) => {
+      const next = { ...prev };
+      for (const id of BUILDING_IDS) {
+        const key = String(id);
+        if (currentRole === "building_head" && assignedBuildingId !== id) continue;
+        next[key] = String(numeric[key]);
+      }
+      return next;
+    });
     onToast("تم حفظ المبالغ الافتتاحية");
   };
 
@@ -141,6 +169,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   return (
     <div className="space-y-5">
+      {/* Install App Card */}
+      <div className="bg-white border border-[#dde2e8] rounded-xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-start gap-2.5 text-xs">
+          <Smartphone className="w-4 h-4 text-[#0f2942] mt-0.5 shrink-0" />
+          <div>
+            <div className="font-bold text-[#0f2942]">تثبيت التطبيق على الهاتف</div>
+            <div className="text-[#64748b]">
+              أضف أيقونة الصندوق إلى الشاشة الرئيسية للوصول السريع لرؤساء العمارات
+            </div>
+          </div>
+        </div>
+        <PWAInstallButton t={t} variant="light" showFallbackGuide />
+      </div>
+
       {/* General Settings */}
       <form
         onSubmit={handleSaveGeneral}
@@ -245,19 +287,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
           {BUILDING_IDS.map((id) => {
             const locked = currentRole === "building_head" && assignedBuildingId !== id;
+            const key = String(id);
             return (
               <div key={id}>
                 <label className="block font-semibold mb-1">عمارة {id}</label>
                 <input
                   type="number"
                   disabled={locked}
-                  value={openingBalances[String(id)] ?? "0"}
-                  onChange={(e) =>
+                  value={openingBalances[key] ?? "0"}
+                  onChange={(e) => {
+                    dirtyBalancesRef.current.add(key);
+                    const val = e.target.value;
                     setOpeningBalances((prev) => ({
                       ...prev,
-                      [String(id)]: e.target.value,
-                    }))
-                  }
+                      [key]: val,
+                    }));
+                  }}
                   className="w-full h-9 px-2.5 rounded-lg border border-slate-300 disabled:bg-slate-50"
                 />
               </div>
@@ -268,7 +313,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div className="flex justify-end">
           <button
             type="submit"
-            className="h-9 px-4 rounded-lg bg-[#0f2942] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+            disabled={!canEditSettings}
+            className="h-9 px-4 rounded-lg bg-[#0f2942] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
           >
             <Save className="w-3.5 h-3.5" />
             <span>حفظ المبالغ الافتتاحية</span>
@@ -276,7 +322,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       </form>
 
-      {/* Exemptions & Vacancies (same pattern as Opening Balances) */}
+      {/* Exemptions & Vacancies */}
       <form
         onSubmit={handleSaveExemption}
         className="bg-white border border-[#dde2e8] rounded-xl p-4 sm:p-5 space-y-4"
