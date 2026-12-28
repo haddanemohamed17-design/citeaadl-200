@@ -6,6 +6,7 @@ const CORE_ASSETS = [
   "/icon.svg",
   "/icon-192.png",
   "/icon-512.png",
+  "/icon-maskable-512.png",
   "/apple-touch-icon.png"
 ];
 
@@ -51,7 +52,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Network-first for HTML documents and config/cloud scripts so updates propagate quickly
+  // Network-first for HTML documents and config/cloud/manifest files so updates propagate quickly
   if (
     req.mode === "navigate" ||
     url.pathname === "/config.js" ||
