@@ -107,13 +107,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   onFirebaseSignIn,
   onSendResetEmail,
 }) => {
-  // خطوة العرض: false = قائمة اختيار الدور/العمارة، true = بطاقة تسجيل الدخول
   const [showLoginForm, setShowLoginForm] = useState(false);
   const [activeAccountId, setActiveAccountId] = useState<AccountId>(selectedAccountId);
   const [forceSetupMode, setForceSetupMode] = useState(false);
 
   const activeAccount = roleAccounts[activeAccountId] || authAccount;
-  const isSetup = forceSetupMode || !activeAccount;
+  const isSetup = !onFirebaseSignIn && (forceSetupMode || !activeAccount);
 
   const meta = ACCOUNT_META[activeAccountId];
   const [username, setUsername] = useState(prefill.username || meta.defaultUsername);
@@ -140,7 +139,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     setError("");
     setPassword("");
     setConfirmPwd("");
-    setForceSetupMode(!acc);
+    setForceSetupMode(false);
     setUsername(acc?.username || currentMeta.defaultUsername);
     setDisplayName(acc?.displayName || "");
   }, [activeAccountId, roleAccounts]);
@@ -205,7 +204,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
   return (
     <div className="min-h-screen bg-[#f4f6f9] text-slate-900 flex flex-col">
-      {/* Top Bar */}
       <header className="w-full max-w-md mx-auto px-4 pt-4 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <AppBrandIcon
@@ -221,7 +219,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
       <main className="flex-1 flex flex-col items-center justify-center px-4 py-6 pb-32">
         {!showLoginForm ? (
-          /* ===================== الخطوة 1: شاشة اختيار الدور / العمارة ===================== */
           <div className="w-full max-w-md space-y-5">
             <div className="text-center space-y-2">
               <AppBrandIcon
@@ -239,10 +236,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </h1>
               <p className="text-xs text-slate-500">
                 {lang === "ar"
-                  ? "اختر الدخول المناسب ثم أدخل اسم المستخدم وكلمة السر."
+                  ? "اختر الدخول المناسب ثم أدخل البريد الإلكتروني وكلمة السر."
                   : lang === "fr"
                     ? "Choisissez votre accès puis saisissez vos identifiants."
-                    : "Select your role, then enter your username and password."}
+                    : "Select your role, then enter your email and password."}
               </p>
             </div>
 
@@ -250,7 +247,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               {ACCOUNT_IDS.map((id) => {
                 const Icon = getRoleIcon(id);
                 const role = ACCOUNT_META[id].role;
-                const configured = Boolean(roleAccounts[id]);
+                const configured = Boolean(roleAccounts[id]) || Boolean(onFirebaseSignIn);
                 const isCoordinator = role === "tech_coordinator";
 
                 return (
@@ -301,7 +298,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               })}
             </div>
 
-            {/* أزرار تبديل اللغة في الأسفل */}
             <div className="flex items-center justify-center gap-2 pt-2 pb-6">
               {(["ar", "fr", "en"] as Lang[]).map((code) => (
                 <button
@@ -320,9 +316,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </div>
           </div>
         ) : (
-          /* ===================== الخطوة 2: بطاقة تسجيل الدخول المخصصة ===================== */
           <div className="w-full max-w-sm bg-white border border-slate-200 rounded-2xl shadow-lg overflow-hidden">
-            {/* شريط الهوية العلوي */}
             <div className="bg-[#0f2942] border-b-4 border-[#e5c16a] px-5 py-4 text-center text-white">
               <div className="font-bold text-base">
                 {lang === "ar"
@@ -357,12 +351,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       ? "تهيئة كلمة السر لأول مرة على هذا الجهاز"
                       : t.platformSetupSubtitle
                     : lang === "ar"
-                      ? "أدخل اسم المستخدم وكلمة السر."
-                      : "Enter your username and password."}
+                      ? "أدخل البريد الإلكتروني وكلمة السر."
+                      : "Enter your email and password."}
                 </p>
               </div>
 
-              {roleAccounts[activeAccountId] && (
+              {!onFirebaseSignIn && roleAccounts[activeAccountId] && (
                 <div className="flex justify-center">
                   <button
                     type="button"
@@ -385,7 +379,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <div className="relative">
                   <User className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
                   <input
-                    type="text"
+                    type="email"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder={t.username}
