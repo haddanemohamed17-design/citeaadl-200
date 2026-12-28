@@ -27,15 +27,45 @@ export const FIREBASE_SYNC_CONFIG: FirebaseOptions = {
 
 const EMAIL_TO_PROFILE: Record<
   string,
-  { role: "building_head" | "president" | "tech_coordinator"; assignedBuildingId?: BuildingId; displayName: string }
+  {
+    role: "building_head" | "president" | "tech_coordinator";
+    assignedBuildingId?: BuildingId;
+    displayName: string;
+  }
 > = {
-  "haddanemohamed17@gmail.com": { role: "tech_coordinator", displayName: "المدير العام" },
-  "kadermeddad036@gmail.com": { role: "president", displayName: "رئيس الجمعية (قراءة فقط)" },
-  "haddane150@gmail.com": { role: "building_head", assignedBuildingId: 1, displayName: "رئيس العمارة 1" },
-  "ramouldaoud6@gmail.com": { role: "building_head", assignedBuildingId: 2, displayName: "رئيس العمارة 2" },
-  "samirceta@gmail.com": { role: "building_head", assignedBuildingId: 3, displayName: "رئيس العمارة 3" },
-  "mebrekali09@gmail.com": { role: "building_head", assignedBuildingId: 4, displayName: "رئيس العمارة 4" },
-  "gestionnaireapc3814@gmail.com": { role: "building_head", assignedBuildingId: 5, displayName: "رئيس العمارة 5" },
+  "haddanemohamed17@gmail.com": {
+    role: "tech_coordinator",
+    displayName: "المنسق التقني (مراقبة وصيانة)",
+  },
+  "kadermeddad036@gmail.com": {
+    role: "president",
+    displayName: "رئيس الجمعية (قراءة فقط)",
+  },
+  "haddane150@gmail.com": {
+    role: "building_head",
+    assignedBuildingId: 1,
+    displayName: "رئيس العمارة 1",
+  },
+  "ramouldaoud6@gmail.com": {
+    role: "building_head",
+    assignedBuildingId: 2,
+    displayName: "رئيس العمارة 2",
+  },
+  "samirceta@gmail.com": {
+    role: "building_head",
+    assignedBuildingId: 3,
+    displayName: "رئيس العمارة 3",
+  },
+  "mebrekali09@gmail.com": {
+    role: "building_head",
+    assignedBuildingId: 4,
+    displayName: "رئيس العمارة 4",
+  },
+  "gestionnaireapc3814@gmail.com": {
+    role: "building_head",
+    assignedBuildingId: 5,
+    displayName: "رئيس العمارة 5",
+  },
 };
 
 function getSyncApp() {
@@ -109,7 +139,6 @@ export async function signInWithFirebaseRole(
       // نعتمد على الخريطة الصارمة للبريد الإلكتروني في حال غياب مستند users/{uid}
     }
 
-    // التحقق من تطابق الدور المختار مع الدور الحقيقي للبريد (إن كان المستخدم اختار دوراً آخر)
     if (fallbackAccountId === "president" && profile.role !== "president") {
       return { ok: false, error: "هذا الحساب ليس حساب رئيس الجمعية." };
     }
