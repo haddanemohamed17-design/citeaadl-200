@@ -70,7 +70,7 @@ type ExemptionReasonKind =
   | "other_case";
 
 const EXEMPTION_REASON_LABELS: Record<ExemptionReasonKind, string> = {
-  vacant_unit: "شغور مؤقت للوحدة السكنية",
+  vacant_unit: "شغور مؤقت للشقة",
   non_payment: "تعذّر المساهمة الحالية",
   personal_circumstances: "ظروف اجتماعية أو صحية مبرّرة",
   other_case: "حالة استثنائية بقرار المكتب",
@@ -245,11 +245,11 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
   };
 
   const formatAptLabel = (num: number, name: string) =>
-    hideNames ? `وحدة ${num}` : `وحدة ${num} (${name})`;
+    hideNames || !name?.trim() ? `شقة ${num}` : `شقة ${num} (${name.trim()})`;
 
   const whatsappMonthlyMessage = useMemo(() => {
     const paidList = report.paidApartmentNumbers.length
-      ? report.paidApartmentNumbers.map((n) => `وحدة ${n}`).join("، ")
+      ? report.paidApartmentNumbers.map((n) => `شقة ${n}`).join("، ")
       : "لا يوجد";
     const unpaidList = report.unpaidApartments.length
       ? report.unpaidApartments.map((a) => formatAptLabel(a.number, a.name)).join("، ")
@@ -261,7 +261,7 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
       : "لا يوجد";
     const vacantList = report.vacantApartments.length
       ? report.vacantApartments
-          .map((a) => `وحدة ${a.number} — شغور مؤقت للوحدة السكنية`)
+          .map((a) => `شقة ${a.number} — شغور مؤقت للشقة`)
           .join("، ")
       : "لا يوجد";
 
@@ -291,10 +291,10 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
       `مؤشر الخزينة: ${trendLine}`,
       hideNames ? "🔒 وضع الخصوصية: الأسماء محجوبة" : "👥 وضع العرض: الأسماء ظاهرة",
       "------------------------",
-      `✅ الوحدات المساهمة (${report.paidCount}/${report.eligibleCount} · ${report.collectionRatePercent}%): ${paidList}`,
-      `⚠️ الوحدات غير المساهمة (${report.unpaidApartments.length}): ${unpaidList}`,
-      `🕊️ الوحدات ذات الإعفاء المؤقت (${enrichedExemptApartments.length}): ${exemptList}`,
-      `🏚️ الوحدات في شغور مؤقت (${report.vacantApartments.length}): ${vacantList}`,
+      `✅ الشقق المساهمة (${report.paidCount}/${report.eligibleCount} · ${report.collectionRatePercent}%): ${paidList}`,
+      `⚠️ الشقق غير المساهمة (${report.unpaidApartments.length}): ${unpaidList}`,
+      `🕊️ الشقق ذات الإعفاء المؤقت (${enrichedExemptApartments.length}): ${exemptList}`,
+      `🏚️ الشقق في شغور مؤقت (${report.vacantApartments.length}): ${vacantList}`,
       "------------------------",
       `• الرصيد السابق: ${formatCurrency(report.openingBalance, "ar")}`,
       `• إجمالي الشهر/الفترة: ${formatCurrency(report.totalSubscriptions, "ar")}`,
@@ -403,16 +403,16 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
     <thead><tr><th>نوع المصروف</th><th>المبلغ</th><th>من المصاريف</th><th>من المداخيل</th></tr></thead>
     <tbody>${expensesRows}</tbody>
   </table>
-  <div class="box"><strong>الوحدات المساهمة (${report.paidCount}/${report.eligibleCount}):</strong> ${
-      report.paidApartmentNumbers.map((n) => `وحدة ${n}`).join("، ") || "لا يوجد"
+  <div class="box"><strong>الشقق المساهمة (${report.paidCount}/${report.eligibleCount}):</strong> ${
+      report.paidApartmentNumbers.map((n) => `شقة ${n}`).join("، ") || "لا يوجد"
     }</div>
-  <div class="box"><strong>الوحدات ذات الإعفاء المؤقت (${enrichedExemptApartments.length}):</strong> ${
+  <div class="box"><strong>الشقق ذات الإعفاء المؤقت (${enrichedExemptApartments.length}):</strong> ${
       enrichedExemptApartments
         .map((a) => `${formatAptLabel(a.number, a.name)} (${a.kindLabel})`)
         .join("، ") || "لا يوجد"
     }</div>
-  <div class="box"><strong>الوحدات في شغور مؤقت (${report.vacantApartments.length}):</strong> ${
-      report.vacantApartments.map((a) => `وحدة ${a.number}`).join("، ") || "لا يوجد"
+  <div class="box"><strong>الشقق في شغور مؤقت (${report.vacantApartments.length}):</strong> ${
+      report.vacantApartments.map((a) => `شقة ${a.number}`).join("، ") || "لا يوجد"
     }</div>
 </body>
 </html>`;
@@ -479,9 +479,7 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
               type="button"
               onClick={() => setScope("building")}
               className={`h-9 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 ${
-                scope === "building"
-                  ? "bg-slate-900 text-white"
-                  : "bg-slate-100 text-slate-700"
+                scope === "building" ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-700"
               }`}
             >
               <Building2 className="w-3.5 h-3.5" />
@@ -516,7 +514,6 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
           ))}
         </div>
 
-        {/* Trend, Privacy, Aperçu & Print */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
           <div className="inline-flex items-center gap-2 text-xs font-semibold px-3 py-1.5 rounded-full bg-slate-100">
             {report.trendDirection === "up" && (
@@ -643,7 +640,7 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
 
         {filteredExemptApartments.length === 0 ? (
           <div className="rounded-xl bg-emerald-50/50 border border-emerald-100 px-4 py-3 text-xs text-emerald-900/80">
-            لا توجد وحدات مسجّلة ضمن الإعفاء المؤقت للتصنيف المحدد. اضغط «تنقيط المعفيين وسبب الإعفاء» لتحديدها.
+            لا توجد شقق مسجّلة ضمن الإعفاء المؤقت للتصنيف المحدد. اضغط «تنقيط المعفيين وسبب الإعفاء» لتحديدها.
           </div>
         ) : (
           <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
@@ -669,7 +666,7 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
             <Filter className="w-4 h-4 text-indigo-600" />
-            <span>عزل الوحدات حسب الحالة</span>
+            <span>عزل الشقق حسب الحالة</span>
           </div>
           <div className="flex flex-wrap gap-1.5">
             {filterChips.map((chip) => (
@@ -695,11 +692,11 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
             <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3.5 space-y-1.5">
               <div className="font-bold text-indigo-900 flex items-center gap-1.5">
                 <Check className="w-4 h-4" />
-                <span>الوحدات المساهمة ({report.paidApartmentNumbers.length})</span>
+                <span>الشقق المساهمة ({report.paidApartmentNumbers.length})</span>
               </div>
               <div className="text-indigo-950 font-mono">
                 {report.paidApartmentNumbers.length
-                  ? report.paidApartmentNumbers.map((n) => `وحدة ${n}`).join("، ")
+                  ? report.paidApartmentNumbers.map((n) => `شقة ${n}`).join("، ")
                   : "لا يوجد"}
               </div>
             </div>
@@ -708,7 +705,7 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
           {(apartmentFilter === "all" || apartmentFilter === "unpaid") && (
             <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-3.5 space-y-1.5">
               <div className="font-bold text-amber-900">
-                الوحدات غير المساهمة ({report.unpaidApartments.length})
+                الشقق غير المساهمة ({report.unpaidApartments.length})
               </div>
               <div className="text-amber-950">
                 {report.unpaidApartments.length
@@ -721,11 +718,11 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
           {(apartmentFilter === "all" || apartmentFilter === "vacant") && (
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-1.5">
               <div className="font-bold text-slate-800">
-                شغور مؤقت للوحدة السكنية ({report.vacantApartments.length})
+                شغور مؤقت للشقة ({report.vacantApartments.length})
               </div>
               <div className="text-slate-700 font-mono">
                 {report.vacantApartments.length
-                  ? report.vacantApartments.map((a) => `وحدة ${a.number}`).join("، ")
+                  ? report.vacantApartments.map((a) => `شقة ${a.number}`).join("، ")
                   : "لا يوجد"}
               </div>
             </div>
@@ -824,7 +821,19 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
           <div className="text-sm font-bold text-slate-900">
             تقرير نهاية الشهر لمجموعة واتساب العمارة
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setHideNames((prev) => !prev)}
+              className={`h-9 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 ${
+                hideNames
+                  ? "border-amber-300 bg-amber-50 text-amber-900"
+                  : "border-slate-200 bg-white text-slate-700"
+              }`}
+            >
+              {hideNames ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              <span>{hideNames ? "الأسماء محجوبة" : "إظهار الأسماء"}</span>
+            </button>
             <button
               type="button"
               onClick={handleCopyWhatsApp}
@@ -901,7 +910,7 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
           >
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
               <div className="text-sm font-bold text-slate-900">
-                تنقيط الوحدات ذات الإعفاء المؤقت — العمارة {building.id}
+                تنقيط الشقق ذات الإعفاء المؤقت — العمارة {building.id}
               </div>
               <button
                 type="button"
@@ -948,7 +957,7 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
 
               <div>
                 <div className="font-semibold text-slate-700 mb-2">
-                  اختر الوحدات ({selectedAptNumbers.length} محددة):
+                  اختر الشقق ({selectedAptNumbers.length} محددة):
                 </div>
                 <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
                   {(building.apartments || []).map((apt) => {
@@ -1074,7 +1083,7 @@ export const StatementsView: React.FC<StatementsViewProps> = ({
 
                 <div className="border border-emerald-200 bg-emerald-50/50 rounded-lg p-3">
                   <div className="font-bold text-emerald-950 mb-1">
-                    الوحدات ذات الإعفاء المؤقت ({enrichedExemptApartments.length})
+                    الشقق ذات الإعفاء المؤقت ({enrichedExemptApartments.length})
                   </div>
                   <div className="text-emerald-900">
                     {enrichedExemptApartments.length
