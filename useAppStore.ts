@@ -62,16 +62,16 @@ export const ACCOUNT_META: Record<AccountId, AccountMeta> = {
   tech_coordinator: {
     id: "tech_coordinator",
     role: "tech_coordinator",
-    defaultUsername: "tech",
-    labelAr: "المنسق التقني (مراقبة وصيانة)",
-    labelFr: "Coordinateur technique",
-    labelEn: "Tech Coordinator",
+    defaultUsername: "haddanemohamed17@gmail.com",
+    labelAr: "المدير العام",
+    labelFr: "Administrateur général",
+    labelEn: "General Administrator",
   },
   building_1: {
     id: "building_1",
     role: "building_head",
     assignedBuildingId: 1,
-    defaultUsername: "chef_b1",
+    defaultUsername: "haddane150@gmail.com",
     labelAr: "رئيس العمارة 1",
     labelFr: "Chef d'immeuble 1",
     labelEn: "Building Head 1",
@@ -80,7 +80,7 @@ export const ACCOUNT_META: Record<AccountId, AccountMeta> = {
     id: "building_2",
     role: "building_head",
     assignedBuildingId: 2,
-    defaultUsername: "chef_b2",
+    defaultUsername: "ramouldaoud6@gmail.com",
     labelAr: "رئيس العمارة 2",
     labelFr: "Chef d'immeuble 2",
     labelEn: "Building Head 2",
@@ -89,7 +89,7 @@ export const ACCOUNT_META: Record<AccountId, AccountMeta> = {
     id: "building_3",
     role: "building_head",
     assignedBuildingId: 3,
-    defaultUsername: "chef_b3",
+    defaultUsername: "samirceta@gmail.com",
     labelAr: "رئيس العمارة 3",
     labelFr: "Chef d'immeuble 3",
     labelEn: "Building Head 3",
@@ -98,7 +98,7 @@ export const ACCOUNT_META: Record<AccountId, AccountMeta> = {
     id: "building_4",
     role: "building_head",
     assignedBuildingId: 4,
-    defaultUsername: "chef_b4",
+    defaultUsername: "mebrekali09@gmail.com",
     labelAr: "رئيس العمارة 4",
     labelFr: "Chef d'immeuble 4",
     labelEn: "Building Head 4",
@@ -107,7 +107,7 @@ export const ACCOUNT_META: Record<AccountId, AccountMeta> = {
     id: "building_5",
     role: "building_head",
     assignedBuildingId: 5,
-    defaultUsername: "chef_b5",
+    defaultUsername: "gestionnaireapc3814@gmail.com",
     labelAr: "رئيس العمارة 5",
     labelFr: "Chef d'immeuble 5",
     labelEn: "Building Head 5",
@@ -115,12 +115,80 @@ export const ACCOUNT_META: Record<AccountId, AccountMeta> = {
   president: {
     id: "president",
     role: "president",
-    defaultUsername: "president",
+    defaultUsername: "kadermeddad036@gmail.com",
     labelAr: "رئيس الجمعية (قراءة فقط)",
     labelFr: "Président (Lecture seule)",
     labelEn: "President (Read-only)",
   },
 };
+
+export const EMAIL_RBAC_MAP: Record<
+  string,
+  { role: UserRole; accountId: AccountId; assignedBuildingId?: BuildingId; canEdit: boolean; label: string }
+> = {
+  "haddanemohamed17@gmail.com": {
+    role: "tech_coordinator",
+    accountId: "tech_coordinator",
+    canEdit: true,
+    label: "المدير العام",
+  },
+  "kadermeddad036@gmail.com": {
+    role: "president",
+    accountId: "president",
+    canEdit: false,
+    label: "رئيس الجمعية (قراءة فقط)",
+  },
+  "haddane150@gmail.com": {
+    role: "building_head",
+    accountId: "building_1",
+    assignedBuildingId: 1,
+    canEdit: true,
+    label: "رئيس العمارة 1",
+  },
+  "ramouldaoud6@gmail.com": {
+    role: "building_head",
+    accountId: "building_2",
+    assignedBuildingId: 2,
+    canEdit: true,
+    label: "رئيس العمارة 2",
+  },
+  "samirceta@gmail.com": {
+    role: "building_head",
+    accountId: "building_3",
+    assignedBuildingId: 3,
+    canEdit: true,
+    label: "رئيس العمارة 3",
+  },
+  "mebrekali09@gmail.com": {
+    role: "building_head",
+    accountId: "building_4",
+    assignedBuildingId: 4,
+    canEdit: true,
+    label: "رئيس العمارة 4",
+  },
+  "gestionnaireapc3814@gmail.com": {
+    role: "building_head",
+    accountId: "building_5",
+    assignedBuildingId: 5,
+    canEdit: true,
+    label: "رئيس العمارة 5",
+  },
+};
+
+export function getAllowedBuildingsForAccount(account: AuthAccount | null): BuildingId[] {
+  if (!account) return [];
+  const normalized = (account.username || "").trim().toLowerCase();
+  const mapped = EMAIL_RBAC_MAP[normalized];
+  if (mapped) {
+    return mapped.role === "building_head" && mapped.assignedBuildingId
+      ? [mapped.assignedBuildingId]
+      : [...BUILDING_IDS];
+  }
+  if (account.role === "building_head") {
+    return account.assignedBuildingId ? [account.assignedBuildingId] : [];
+  }
+  return [...BUILDING_IDS];
+}
 
 export function getRolePermissions(
   account: AuthAccount | null,
@@ -139,20 +207,10 @@ export function getRolePermissions(
     };
   }
 
-  if (account.role === "tech_coordinator") {
-    return {
-      canViewAllBuildings: true,
-      canEditResidents: false,
-      canRecordPayments: false,
-      canCancelReceipts: false,
-      canEditExpenses: false,
-      canEditSettings: false,
-      canManageUsers: true,
-      canRunMaintenance: true,
-    };
-  }
+  const normalized = (account.username || "").trim().toLowerCase();
+  const mapped = EMAIL_RBAC_MAP[normalized];
 
-  if (account.role === "president") {
+  if (mapped?.role === "president" || account.role === "president") {
     return {
       canViewAllBuildings: true,
       canEditResidents: false,
@@ -165,7 +223,21 @@ export function getRolePermissions(
     };
   }
 
-  const isAssignedBuilding = account.assignedBuildingId === selectedBuildingId;
+  if (mapped?.role === "tech_coordinator" || account.role === "tech_coordinator") {
+    return {
+      canViewAllBuildings: true,
+      canEditResidents: true,
+      canRecordPayments: true,
+      canCancelReceipts: true,
+      canEditExpenses: true,
+      canEditSettings: true,
+      canManageUsers: true,
+      canRunMaintenance: true,
+    };
+  }
+
+  const assignedId = mapped?.assignedBuildingId ?? account.assignedBuildingId;
+  const isAssignedBuilding = assignedId === selectedBuildingId;
   return {
     canViewAllBuildings: false,
     canEditResidents: isAssignedBuilding,
@@ -350,7 +422,7 @@ function normalizeAccount(raw: Partial<AuthAccount>, fallbackId: AccountId): Aut
     id: fallbackId,
     role: raw.role || meta.role,
     assignedBuildingId: raw.assignedBuildingId ?? meta.assignedBuildingId,
-    username: raw.username || meta.defaultUsername,
+    username: (raw.username || meta.defaultUsername).trim().toLowerCase(),
     passwordHash: raw.passwordHash || "",
     salt: raw.salt || "",
     iterations: raw.iterations || 100000,
@@ -504,16 +576,21 @@ export function useAppStore() {
     });
   }, []);
 
-  const syncBuildingNow = useCallback((buildingId: BuildingId, building: BuildingData) => {
-    if (isApplyingRemoteRef.current) return;
-    pushBuildingToFirestore(buildingId, building, firebaseUidRef.current)
-      .then(() => {
-        setDb((prev) => ({ ...prev, lastCloudSyncAt: new Date().toISOString() }));
-      })
-      .catch(() => {
-        // Keep local data; offline/retry sync will recover
-      });
-  }, []);
+  const syncBuildingNow = useCallback(
+    (buildingId: BuildingId, building: BuildingData) => {
+      if (isApplyingRemoteRef.current) return;
+      const allowed = getAllowedBuildingsForAccount(authAccount);
+      if (!allowed.includes(buildingId)) return;
+      pushBuildingToFirestore(buildingId, building, firebaseUidRef.current)
+        .then(() => {
+          setDb((prev) => ({ ...prev, lastCloudSyncAt: new Date().toISOString() }));
+        })
+        .catch(() => {
+          // Keep local data; offline/retry sync will recover
+        });
+    },
+    [authAccount]
+  );
 
   const setFirebaseSession = useCallback(
     (payload: {
@@ -525,27 +602,39 @@ export function useAppStore() {
       displayName?: string;
       remember: boolean;
     }) => {
+      const normalizedEmail = payload.email.trim().toLowerCase();
+      const mapped = EMAIL_RBAC_MAP[normalizedEmail];
+
       firebaseUidRef.current = payload.uid;
+      const resolvedRole: UserRole = mapped ? mapped.role : payload.role;
+      const resolvedBuildingId: BuildingId | undefined =
+        mapped?.role === "building_head"
+          ? mapped.assignedBuildingId
+          : resolvedRole === "building_head"
+            ? payload.assignedBuildingId
+            : undefined;
+
       const resolvedAccountId: AccountId =
-        payload.role === "building_head" && payload.assignedBuildingId
-          ? (`building_${payload.assignedBuildingId}` as AccountId)
-          : payload.role === "president"
+        mapped?.accountId ||
+        (resolvedRole === "building_head" && resolvedBuildingId
+          ? (`building_${resolvedBuildingId}` as AccountId)
+          : resolvedRole === "president"
             ? "president"
-            : payload.role === "tech_coordinator"
+            : resolvedRole === "tech_coordinator"
               ? "tech_coordinator"
-              : payload.accountId;
+              : payload.accountId);
 
       const meta = ACCOUNT_META[resolvedAccountId];
       const existing = roleAccounts[resolvedAccountId];
       const sessionAccount: AuthAccount = {
         id: resolvedAccountId,
-        role: payload.role,
-        assignedBuildingId: payload.assignedBuildingId ?? meta.assignedBuildingId,
-        username: payload.email,
+        role: resolvedRole,
+        assignedBuildingId: resolvedBuildingId ?? meta.assignedBuildingId,
+        username: normalizedEmail,
         passwordHash: existing?.passwordHash || "firebase-auth",
         salt: existing?.salt || "",
         iterations: existing?.iterations || 100000,
-        displayName: payload.displayName || existing?.displayName || meta.labelAr,
+        displayName: mapped?.label || payload.displayName || existing?.displayName || meta.labelAr,
         updatedAt: new Date().toISOString(),
       };
 
@@ -557,24 +646,22 @@ export function useAppStore() {
         // Ignore storage errors
       }
 
-      if (payload.remember) {
-        const rec: RememberedCredentials = {
-          enabled: true,
-          accountId: resolvedAccountId,
-          username: payload.email,
-          token: existing?.passwordHash ? encodeDeviceToken("") : "",
-        };
-        if (rec.token) {
+      if (payload.remember && existing?.passwordHash && existing.passwordHash !== "firebase-auth") {
+        const token = encodeDeviceToken(normalizedEmail);
+        if (token) {
+          const rec: RememberedCredentials = {
+            enabled: true,
+            accountId: resolvedAccountId,
+            username: normalizedEmail,
+            token,
+          };
           localStorage.setItem(REMEMBER_KEY, JSON.stringify(rec));
           setRemembered(rec);
         }
       }
 
-      if (sessionAccount.assignedBuildingId) {
-        setDb((prev) => ({
-          ...prev,
-          selectedBuildingId: sessionAccount.assignedBuildingId!,
-        }));
+      if (resolvedRole === "building_head" && resolvedBuildingId) {
+        setDb((prev) => ({ ...prev, selectedBuildingId: resolvedBuildingId }));
       }
 
       sessionStorage.setItem(SESSION_ACTIVE_KEY, "1");
@@ -585,6 +672,9 @@ export function useAppStore() {
 
   const applyRemoteBuildingSnapshot = useCallback(
     (buildingId: BuildingId, remoteData: Partial<BuildingData>) => {
+      const allowed = getAllowedBuildingsForAccount(authAccount);
+      if (!allowed.includes(buildingId)) return;
+
       isApplyingRemoteRef.current = true;
       setDb((prev) => {
         const current = prev.buildings[buildingId];
@@ -611,7 +701,7 @@ export function useAppStore() {
         isApplyingRemoteRef.current = false;
       }, 0);
     },
-    []
+    [authAccount]
   );
 
   const selectAccount = useCallback((accountId: AccountId) => {
@@ -636,7 +726,7 @@ export function useAppStore() {
       remember: boolean
     ) => {
       const meta = ACCOUNT_META[accountId];
-      const cleanUser = username.trim() || meta.defaultUsername;
+      const cleanUser = (username.trim() || meta.defaultUsername).toLowerCase();
       const salt = generateSalt();
       const iterations = getIterations();
       const passwordHash = await hashPassword(password, salt, iterations);
@@ -828,7 +918,8 @@ export function useAppStore() {
 
   const selectBuilding = useCallback(
     (buildingId: BuildingId) => {
-      if (authAccount?.role === "building_head" && authAccount.assignedBuildingId !== buildingId) {
+      const allowed = getAllowedBuildingsForAccount(authAccount);
+      if (allowed.length > 0 && !allowed.includes(buildingId)) {
         return;
       }
       setDb((prev) => ({ ...prev, selectedBuildingId: buildingId }));
@@ -861,9 +952,10 @@ export function useAppStore() {
       openingBalanceOverride?: number | null,
       baseOpeningBalance?: number
     ) => {
-      const allowed =
-        authAccount?.role === "building_head" && authAccount.assignedBuildingId === buildingId;
-      if (!allowed) return;
+      const allowed = getAllowedBuildingsForAccount(authAccount);
+      if (!allowed.includes(buildingId)) return;
+      const perms = getRolePermissions(authAccount, buildingId);
+      if (!perms.canEditSettings) return;
 
       setDb((prev) => {
         const b = prev.buildings[buildingId];
@@ -911,10 +1003,10 @@ export function useAppStore() {
 
   const updateBuildingOpeningBalance = useCallback(
     (buildingId: BuildingId, openingBalance: number) => {
-      const allowed =
-        authAccount?.role === "tech_coordinator" ||
-        (authAccount?.role === "building_head" && authAccount.assignedBuildingId === buildingId);
-      if (!allowed) return;
+      const allowed = getAllowedBuildingsForAccount(authAccount);
+      if (!allowed.includes(buildingId)) return;
+      const perms = getRolePermissions(authAccount, buildingId);
+      if (!perms.canEditSettings) return;
 
       const cleanVal = Number.isFinite(Number(openingBalance)) ? Number(openingBalance) : 0;
 
@@ -961,11 +1053,12 @@ export function useAppStore() {
     [authAccount, pushToCloud, syncBuildingNow]
   );
 
-  const updateApartment = useCallback(
+  const updateApartmentForBuilding = useCallback(
     (buildingId: BuildingId, aptNumber: number, patch: Partial<Apartment>) => {
-      const allowed =
-        authAccount?.role === "building_head" && authAccount.assignedBuildingId === buildingId;
-      if (!allowed) return;
+      const allowed = getAllowedBuildingsForAccount(authAccount);
+      if (!allowed.includes(buildingId)) return;
+      const perms = getRolePermissions(authAccount, buildingId);
+      if (!perms.canEditResidents) return;
 
       setDb((prev) => {
         const b = prev.buildings[buildingId];
@@ -988,40 +1081,62 @@ export function useAppStore() {
     [authAccount, pushToCloud, syncBuildingNow]
   );
 
+  const updateApartment = useCallback(
+    (aptNumber: number, patch: Partial<Apartment>) => {
+      updateApartmentForBuilding(db.selectedBuildingId, aptNumber, patch);
+    },
+    [db.selectedBuildingId, updateApartmentForBuilding]
+  );
+
   const recordPayment = useCallback(
     (params: {
-      buildingId: BuildingId;
+      buildingId?: BuildingId;
       apartmentNumber: number;
-      fromMonth: string;
-      toMonth: string;
-      paymentMethod: "cash" | "baridimob" | "transfer";
-      note: string;
-    }): ReceiptRecord | null => {
-      const allowed =
-        authAccount?.role === "building_head" &&
-        authAccount.assignedBuildingId === params.buildingId;
-      if (!allowed) return null;
+      fromMonth?: string;
+      toMonth?: string;
+      months?: string[];
+      amount?: number;
+      method?: "cash" | "baridimob" | "transfer";
+      paymentMethod?: "cash" | "baridimob" | "transfer";
+      note?: string;
+    }) => {
+      const targetBuildingId = params.buildingId ?? db.selectedBuildingId;
+      const allowed = getAllowedBuildingsForAccount(authAccount);
+      if (!allowed.includes(targetBuildingId)) {
+        return { ok: false, error: "غير مسموح لك بتسجيل دفعات لهذه العمارة." };
+      }
+      const perms = getRolePermissions(authAccount, targetBuildingId);
+      if (!perms.canRecordPayments) {
+        return { ok: false, error: "هذا الحساب في وضع القراءة فقط." };
+      }
 
-      const building = db.buildings[params.buildingId];
+      const building = db.buildings[targetBuildingId];
       const apt = building.apartments.find((a) => a.number === params.apartmentNumber);
-      if (!apt) return null;
+      if (!apt) return { ok: false, error: "الشقة غير موجودة." };
 
       const refMonth = db.settings.activeMonth;
+      const sortedMonths = params.months && params.months.length > 0 ? [...params.months].sort() : null;
+      const fromM = params.fromMonth || (sortedMonths ? sortedMonths[0] : refMonth);
+      const toM = params.toMonth || (sortedMonths ? sortedMonths[sortedMonths.length - 1] : refMonth);
+
       const allocation = buildPaymentAllocation(
         building,
         params.apartmentNumber,
-        params.fromMonth,
-        params.toMonth,
+        fromM,
+        toM,
         refMonth,
         db.settings
       );
-      if (allocation.items.length === 0) return null;
+      if (allocation.items.length === 0) {
+        return { ok: false, error: "لا توجد أشهر صالحة للدفع." };
+      }
 
+      const method = params.paymentMethod || params.method || "cash";
       const receiptNo = generateReceiptNumber(building, refMonth);
       const receipt: ReceiptRecord = {
         id: `rcp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         receiptNo,
-        buildingId: params.buildingId,
+        buildingId: targetBuildingId,
         apartmentNumber: params.apartmentNumber,
         residentName: apt.residentName,
         phone: apt.phone,
@@ -1029,27 +1144,27 @@ export function useAppStore() {
         fromMonth: allocation.items[0].month,
         toMonth: allocation.items[allocation.items.length - 1].month,
         monthlyRate: db.settings.defaultMonthlyFee,
-        totalAmount: allocation.totalAmount,
+        totalAmount: params.amount ?? allocation.totalAmount,
         items: allocation.items,
-        paymentMethod: params.paymentMethod,
-        note: params.note.trim(),
+        paymentMethod: method,
+        note: (params.note || "").trim(),
         createdAt: new Date().toISOString(),
         status: "active",
         createdBy: authAccount?.username || selectedAccountId,
       };
 
       setDb((prev) => {
-        const cur = prev.buildings[params.buildingId];
+        const cur = prev.buildings[targetBuildingId];
         const updatedBuilding: BuildingData = {
           ...cur,
           receipts: [receipt, ...cur.receipts],
         };
-        syncBuildingNow(params.buildingId, updatedBuilding);
+        syncBuildingNow(targetBuildingId, updatedBuilding);
         return {
           ...prev,
           buildings: {
             ...prev.buildings,
-            [params.buildingId]: updatedBuilding,
+            [targetBuildingId]: updatedBuilding,
           },
         };
       });
@@ -1057,10 +1172,10 @@ export function useAppStore() {
       if (window.CloudSync) {
         const p = window.CloudSync.getPaths();
         pushToCloud(
-          p.receipt(params.buildingId, refMonth, receipt.id),
+          p.receipt(targetBuildingId, refMonth, receipt.id),
           receipt as unknown as Record<string, unknown>
         );
-        pushToCloud(p.payment(params.buildingId, refMonth, receipt.id), {
+        pushToCloud(p.payment(targetBuildingId, refMonth, receipt.id), {
           receiptId: receipt.id,
           receiptNo: receipt.receiptNo,
           apartmentNumber: receipt.apartmentNumber,
@@ -1071,16 +1186,17 @@ export function useAppStore() {
         });
       }
 
-      return receipt;
+      return { ok: true, receipt };
     },
     [db, authAccount, selectedAccountId, pushToCloud, syncBuildingNow]
   );
 
   const cancelReceipt = useCallback(
     (buildingId: BuildingId, receiptId: string, reason: string) => {
-      const allowed =
-        authAccount?.role === "building_head" && authAccount.assignedBuildingId === buildingId;
-      if (!allowed) return;
+      const allowed = getAllowedBuildingsForAccount(authAccount);
+      if (!allowed.includes(buildingId)) return;
+      const perms = getRolePermissions(authAccount, buildingId);
+      if (!perms.canCancelReceipts) return;
 
       setDb((prev) => {
         const b = prev.buildings[buildingId];
@@ -1124,7 +1240,7 @@ export function useAppStore() {
 
   const addExpense = useCallback(
     (params: {
-      buildingId: BuildingId;
+      buildingId?: BuildingId;
       month: string;
       date: string;
       category: ExpenseRecord["category"];
@@ -1132,14 +1248,19 @@ export function useAppStore() {
       amount: number;
       beneficiary: string;
     }) => {
-      const allowed =
-        authAccount?.role === "building_head" &&
-        authAccount.assignedBuildingId === params.buildingId;
-      if (!allowed) return null;
+      const targetBuildingId = params.buildingId ?? db.selectedBuildingId;
+      const allowed = getAllowedBuildingsForAccount(authAccount);
+      if (!allowed.includes(targetBuildingId)) {
+        return { ok: false, error: "غير مسموح لك بإضافة مصاريف لهذه العمارة." };
+      }
+      const perms = getRolePermissions(authAccount, targetBuildingId);
+      if (!perms.canEditExpenses) {
+        return { ok: false, error: "هذا الحساب في وضع القراءة فقط." };
+      }
 
       const expense: ExpenseRecord = {
         id: `exp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-        buildingId: params.buildingId,
+        buildingId: targetBuildingId,
         month: params.month,
         date: params.date,
         category: params.category,
@@ -1152,17 +1273,17 @@ export function useAppStore() {
       };
 
       setDb((prev) => {
-        const b = prev.buildings[params.buildingId];
+        const b = prev.buildings[targetBuildingId];
         const updatedBuilding: BuildingData = {
           ...b,
           expenses: [expense, ...b.expenses],
         };
-        syncBuildingNow(params.buildingId, updatedBuilding);
+        syncBuildingNow(targetBuildingId, updatedBuilding);
         return {
           ...prev,
           buildings: {
             ...prev.buildings,
-            [params.buildingId]: updatedBuilding,
+            [targetBuildingId]: updatedBuilding,
           },
         };
       });
@@ -1170,23 +1291,25 @@ export function useAppStore() {
       if (window.CloudSync) {
         const p = window.CloudSync.getPaths();
         pushToCloud(
-          p.expense(params.buildingId, params.month, expense.id),
+          p.expense(targetBuildingId, params.month, expense.id),
           expense as unknown as Record<string, unknown>
         );
       }
-      return expense;
+      return { ok: true, expense };
     },
-    [authAccount, selectedAccountId, pushToCloud, syncBuildingNow]
+    [db.selectedBuildingId, authAccount, selectedAccountId, pushToCloud, syncBuildingNow]
   );
 
   const cancelExpense = useCallback(
-    (buildingId: BuildingId, expenseId: string) => {
-      const allowed =
-        authAccount?.role === "building_head" && authAccount.assignedBuildingId === buildingId;
-      if (!allowed) return;
+    (expenseId: string, _reason?: string, buildingId?: BuildingId) => {
+      const targetBuildingId = buildingId ?? db.selectedBuildingId;
+      const allowed = getAllowedBuildingsForAccount(authAccount);
+      if (!allowed.includes(targetBuildingId)) return;
+      const perms = getRolePermissions(authAccount, targetBuildingId);
+      if (!perms.canEditExpenses) return;
 
       setDb((prev) => {
-        const b = prev.buildings[buildingId];
+        const b = prev.buildings[targetBuildingId];
         let updatedExp: ExpenseRecord | null = null;
         const expenses = b.expenses.map((e) => {
           if (e.id !== expenseId) return e;
@@ -1197,19 +1320,19 @@ export function useAppStore() {
         if (updatedExp && window.CloudSync) {
           const e: ExpenseRecord = updatedExp;
           const p = window.CloudSync.getPaths();
-          pushToCloud(p.expense(buildingId, e.month, e.id), e as unknown as Record<string, unknown>);
+          pushToCloud(p.expense(targetBuildingId, e.month, e.id), e as unknown as Record<string, unknown>);
         }
-        syncBuildingNow(buildingId, updatedBuilding);
+        syncBuildingNow(targetBuildingId, updatedBuilding);
         return {
           ...prev,
           buildings: {
             ...prev.buildings,
-            [buildingId]: updatedBuilding,
+            [targetBuildingId]: updatedBuilding,
           },
         };
       });
     },
-    [authAccount, pushToCloud, syncBuildingNow]
+    [db.selectedBuildingId, authAccount, pushToCloud, syncBuildingNow]
   );
 
   const exportBackupJson = useCallback(() => {
@@ -1228,7 +1351,8 @@ export function useAppStore() {
         }
         const normalized = normalizeLoadedDb(parsed as Partial<AppDatabase>);
         setDb(normalized);
-        for (const id of BUILDING_IDS) {
+        const allowed = getAllowedBuildingsForAccount(authAccount);
+        for (const id of allowed) {
           syncBuildingNow(id, normalized.buildings[id]);
         }
         return { ok: true };
@@ -1236,12 +1360,13 @@ export function useAppStore() {
         return { ok: false };
       }
     },
-    [permissions.canRunMaintenance, syncBuildingNow]
+    [permissions.canRunMaintenance, authAccount, syncBuildingNow]
   );
 
   const triggerCloudSync = useCallback(async () => {
+    const allowed = getAllowedBuildingsForAccount(authAccount);
     let pushed = 0;
-    for (const id of BUILDING_IDS) {
+    for (const id of allowed) {
       try {
         await pushBuildingToFirestore(id, db.buildings[id], firebaseUidRef.current);
         pushed += 1;
@@ -1274,7 +1399,7 @@ export function useAppStore() {
       setDb((prev) => ({ ...prev, lastCloudSyncAt: new Date().toISOString() }));
     }
     return { ok: pushed > 0, queued: pushed === 0, synced: pushed, remaining: 0 };
-  }, [db, queueCount]);
+  }, [authAccount, db, queueCount]);
 
   return {
     db,
@@ -1298,6 +1423,7 @@ export function useAppStore() {
     updateBuildingMonthConfig,
     updateBuildingOpeningBalance,
     updateApartment,
+    updateApartmentForBuilding,
     recordPayment,
     cancelReceipt,
     addExpense,
