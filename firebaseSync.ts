@@ -25,6 +25,19 @@ export const FIREBASE_SYNC_CONFIG: FirebaseOptions = {
   measurementId: "G-KCYMJJD58H",
 };
 
+const EMAIL_TO_PROFILE: Record<
+  string,
+  { role: "building_head" | "president" | "tech_coordinator"; assignedBuildingId?: BuildingId; displayName: string }
+> = {
+  "haddanemohamed17@gmail.com": { role: "tech_coordinator", displayName: "المدير العام" },
+  "kadermeddad036@gmail.com": { role: "president", displayName: "رئيس الجمعية (قراءة فقط)" },
+  "haddane150@gmail.com": { role: "building_head", assignedBuildingId: 1, displayName: "رئيس العمارة 1" },
+  "ramouldaoud6@gmail.com": { role: "building_head", assignedBuildingId: 2, displayName: "رئيس العمارة 2" },
+  "samirceta@gmail.com": { role: "building_head", assignedBuildingId: 3, displayName: "رئيس العمارة 3" },
+  "mebrekali09@gmail.com": { role: "building_head", assignedBuildingId: 4, displayName: "رئيس العمارة 4" },
+  "gestionnaireapc3814@gmail.com": { role: "building_head", assignedBuildingId: 5, displayName: "رئيس العمارة 5" },
+};
+
 function getSyncApp() {
   const existing = getApps().find((a) => a.name === SYNC_APP_NAME);
   return existing ?? initializeApp(FIREBASE_SYNC_CONFIG, SYNC_APP_NAME);
@@ -60,12 +73,22 @@ export async function signInWithFirebaseRole(
     return { ok: false, error: "يرجى إدخال البريد الإلكتروني وكلمة المرور." };
   }
 
+  const mappedByEmail = EMAIL_TO_PROFILE[cleanEmail];
+  if (!mappedByEmail) {
+    return { ok: false, error: "هذا البريد الإلكتروني غير مصرّح له بالوصول إلى التطبيق." };
+  }
+
   try {
     const auth = getSyncAuth();
     const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
     const db = getSyncDb();
 
-    let profile: UserRoleProfile | undefined;
+    let profile: UserRoleProfile = {
+      role: mappedByEmail.role,
+      assignedBuildingId: mappedByEmail.assignedBuildingId,
+      displayName: mappedByEmail.displayName,
+    };
+
     try {
       const snap = await getDoc(doc(db, "users", cred.user.uid));
       if (snap.exists()) {
@@ -77,30 +100,33 @@ export async function signInWithFirebaseRole(
         ) {
           profile = {
             role: data.role,
-            assignedBuildingId: data.assignedBuildingId,
-            displayName: data.displayName,
+            assignedBuildingId: data.assignedBuildingId ?? mappedByEmail.assignedBuildingId,
+            displayName: data.displayName || mappedByEmail.displayName,
           };
         }
       }
     } catch {
-      // في حال عدم وجود مستند users/{uid} بعد، نكمل بالاعتماد على الدور المختار
+      // نعتمد على الخريطة الصارمة للبريد الإلكتروني في حال غياب مستند users/{uid}
     }
 
-    if (!profile) {
-      if (fallbackAccountId === "tech_coordinator") {
-        profile = { role: "tech_coordinator" };
-      } else if (fallbackAccountId === "president") {
-        profile = { role: "president" };
-      } else {
-        const num = Number(fallbackAccountId.replace("building_", "")) as BuildingId;
-        profile = { role: "building_head", assignedBuildingId: num };
+    // التحقق من تطابق الدور المختار مع الدور الحقيقي للبريد (إن كان المستخدم اختار دوراً آخر)
+    if (fallbackAccountId === "president" && profile.role !== "president") {
+      return { ok: false, error: "هذا الحساب ليس حساب رئيس الجمعية." };
+    }
+    if (fallbackAccountId.startsWith("building_")) {
+      const expectedNum = Number(fallbackAccountId.replace("building_", "")) as BuildingId;
+      if (profile.role === "building_head" && profile.assignedBuildingId !== expectedNum) {
+        return {
+          ok: false,
+          error: `هذا الحساب مخصص للعمارة ${profile.assignedBuildingId} وليس العمارة ${expectedNum}.`,
+        };
       }
     }
 
     return {
       ok: true,
       uid: cred.user.uid,
-      email: cred.user.email || cleanEmail,
+      email: (cred.user.email || cleanEmail).toLowerCase(),
       profile,
     };
   } catch (err) {
