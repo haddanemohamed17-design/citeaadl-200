@@ -20,7 +20,7 @@ import {
   PaymentMethod,
   ReceiptRecord,
 } from "./types";
-import { buildPaidMonthsIndex, getApartmentStatus } from "./finance";
+import { buildPaidMonthsIndex, getApartmentStatus, getMonthFee } from "./finance";
 import { formatCurrency } from "./months";
 
 interface ResidentsViewProps {
@@ -139,13 +139,10 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
     return scoped.length ? scoped : [activeMonth];
   }, [allYearMonths, settings.showAllMonths, settings.delinquencyStartMonth, activeMonth, year]);
 
-  const effectiveFee = useMemo(() => {
-    const cfgFee = building.monthConfigs?.[activeMonth]?.monthlyFee;
-    if (typeof cfgFee === "number" && Number.isFinite(cfgFee) && cfgFee >= 0) {
-      return cfgFee;
-    }
-    return Number(settings.defaultMonthlyFee) || 0;
-  }, [building.monthConfigs, activeMonth, settings.defaultMonthlyFee]);
+  const effectiveFee = useMemo(
+    () => getMonthFee(building, activeMonth, settings),
+    [building, activeMonth, settings]
+  );
 
   const paidIndex = useMemo(() => buildPaidMonthsIndex(building), [building]);
 
@@ -325,7 +322,14 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
     return expandMonthRange(fromMonth, toMonth).filter((m) => payAptPaidSet.has(m));
   }, [payApt, payAptPaidSet, addMonthsMode, activeMonth, fromMonth, toMonth]);
 
-  const totalSelectedAmount = selectedMonths.length * effectiveFee;
+  const totalSelectedAmount = useMemo(
+    () =>
+      selectedMonths.reduce(
+        (sum, m) => sum + getMonthFee(building, m, settings),
+        0
+      ),
+    [selectedMonths, building, settings]
+  );
 
   const confirmPayment = (e: React.FormEvent) => {
     e.preventDefault();
@@ -336,7 +340,10 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
     }
 
     const sortedMonths = [...selectedMonths].sort();
-    const amount = sortedMonths.length * effectiveFee;
+    const amount = sortedMonths.reduce(
+      (sum, m) => sum + getMonthFee(building, m, settings),
+      0
+    );
 
     const res = onRecordPayment({
       apartmentNumber: payApt.number,
@@ -372,7 +379,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
         totalAmount: amount,
         items: sortedMonths.map((m) => ({
           month: m,
-          amount: effectiveFee,
+          amount: getMonthFee(building, m, settings),
           category: m < activeMonth ? "arrears" : m > activeMonth ? "advance" : "current",
         })),
         paymentMethod: method,
@@ -490,7 +497,12 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
               const exempt = st === "exempt" || st === "vacant";
               const aptPaidSet = paidIndex.get(apt.number) || new Set<string>();
               const isPaidActive = !exempt && aptPaidSet.has(activeMonth);
-              const unpaidCount = visibleMonths.filter((m) => !aptPaidSet.has(m)).length;
+              const unpaidMonths = visibleMonths.filter((m) => !aptPaidSet.has(m));
+              const unpaidCount = unpaidMonths.length;
+              const estimatedDebt = unpaidMonths.reduce(
+                (sum, m) => sum + getMonthFee(building, m, settings),
+                0
+              );
 
               return (
                 <tr key={apt.number} className="group hover:bg-[#f8fafc] transition-colors">
@@ -547,7 +559,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                     )}
                   </td>
                   <td className="py-3 px-4 whitespace-nowrap font-mono tabular-nums text-[#334155]">
-                    {exempt ? "—" : formatCurrency(unpaidCount * effectiveFee, lang)}
+                    {exempt ? "—" : formatCurrency(estimatedDebt, lang)}
                   </td>
                   <td className="py-3 px-4 whitespace-nowrap text-center">
                     <span
