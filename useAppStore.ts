@@ -1053,6 +1053,41 @@ export function useAppStore() {
     [authAccount, pushToCloud, syncBuildingNow]
   );
 
+  const resetBuildingTrialFinances = useCallback(
+    async (buildingId: BuildingId) => {
+      const allowed = getAllowedBuildingsForAccount(authAccount);
+      if (!allowed.includes(buildingId)) return { ok: false };
+      const perms = getRolePermissions(authAccount, buildingId);
+      if (!perms.canRunMaintenance && !perms.canEditSettings) return { ok: false };
+
+      let clearedBuilding: BuildingData | null = null;
+      setDb((prev) => {
+        const b = prev.buildings[buildingId];
+        if (!b) return prev;
+        clearedBuilding = {
+          ...b,
+          baseOpeningBalance: 0,
+          monthConfigs: {},
+          receipts: [],
+          expenses: [],
+        };
+        return {
+          ...prev,
+          buildings: {
+            ...prev.buildings,
+            [buildingId]: clearedBuilding,
+          },
+        };
+      });
+
+      if (clearedBuilding) {
+        await pushBuildingToFirestore(buildingId, clearedBuilding, firebaseUidRef.current);
+      }
+      return { ok: true };
+    },
+    [authAccount]
+  );
+
   const updateApartmentForBuilding = useCallback(
     (buildingId: BuildingId, aptNumber: number, patch: Partial<Apartment>) => {
       const allowed = getAllowedBuildingsForAccount(authAccount);
@@ -1422,6 +1457,7 @@ export function useAppStore() {
     updateSettings,
     updateBuildingMonthConfig,
     updateBuildingOpeningBalance,
+    resetBuildingTrialFinances,
     updateApartment,
     updateApartmentForBuilding,
     recordPayment,
