@@ -159,6 +159,10 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
   }, [building.apartments, activeMonth]);
 
   const openPayModal = (apt: ApartmentRecord) => {
+    if (!canRecordPayments) {
+      onToast("وضع القراءة فقط: لا تملك صلاحية تسجيل الدفعات.");
+      return;
+    }
     setPayApt(apt);
     setAddMonthsMode(false);
     setFromMonth(activeMonth);
@@ -169,11 +173,13 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
 
   useEffect(() => {
     if (!preselectedAptForPayment) return;
-    const found = building.apartments.find((a) => a.number === preselectedAptForPayment);
-    if (found) openPayModal(found);
+    if (canRecordPayments) {
+      const found = building.apartments.find((a) => a.number === preselectedAptForPayment);
+      if (found) openPayModal(found);
+    }
     onClearPreselectedApt();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [preselectedAptForPayment, building.apartments]);
+  }, [preselectedAptForPayment, building.apartments, canRecordPayments]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -196,7 +202,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
   }, [building.apartments, search, statusFilter, activeMonth]);
 
   const applyUnpayMonths = (apt: ApartmentRecord, monthsToClear: string[]) => {
-    if (monthsToClear.length === 0) return;
+    if (!canRecordPayments || !canEditResidents || monthsToClear.length === 0) return;
     const nextPayments = { ...(apt.payments || {}) };
     for (const m of monthsToClear) {
       delete nextPayments[m];
@@ -210,7 +216,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
 
   const handleCancelPaymentInModal = () => {
     if (!payApt) return;
-    if (!canRecordPayments) {
+    if (!canRecordPayments || !canEditResidents) {
       onToast("لا تملك صلاحية إلغاء الدفع");
       return;
     }
@@ -265,7 +271,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
   };
 
   const handleResetPaidActiveMonth = () => {
-    if (!canRecordPayments) {
+    if (!canRecordPayments || !canEditResidents) {
       onToast("لا تملك صلاحية تعديل حالة الدفع");
       return;
     }
@@ -436,7 +442,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
             </button>
           </div>
 
-          {canRecordPayments && statusCounts.paid > 0 && (
+          {canRecordPayments && canEditResidents && statusCounts.paid > 0 && (
             <button
               type="button"
               onClick={handleResetPaidActiveMonth}
@@ -500,6 +506,9 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                           <span>تعديل</span>
                         </button>
                       )}
+                      {!canRecordPayments && !canEditResidents && (
+                        <span className="text-[11px] text-slate-400 font-medium">قراءة فقط</span>
+                      )}
                     </div>
                   </td>
                   <td className="py-3 px-4 whitespace-nowrap text-center">
@@ -549,7 +558,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
         </table>
       </div>
 
-      {editingApt && (
+      {editingApt && canEditResidents && (
         <div
           className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
           onClick={() => setEditingApt(null)}
@@ -607,7 +616,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
         </div>
       )}
 
-      {payApt && (
+      {payApt && canRecordPayments && (
         <div
           className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
           onClick={() => setPayApt(null)}
@@ -725,7 +734,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t text-xs">
               <div className="flex flex-wrap items-center gap-1.5">
-                {canRecordPayments && paidInModalRange.length > 0 && (
+                {canRecordPayments && canEditResidents && paidInModalRange.length > 0 && (
                   <button
                     type="button"
                     onClick={handleCancelPaymentInModal}
