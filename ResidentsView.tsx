@@ -12,13 +12,15 @@ import {
 } from "lucide-react";
 import { Dictionary } from "./i18n";
 import {
-  ApartmentRecord,
+  Apartment,
+  ApartmentStatus,
   BuildingData,
   GlobalSettings,
   Lang,
   PaymentMethod,
   ReceiptRecord,
 } from "./types";
+import { buildPaidMonthsIndex, getApartmentStatus } from "./finance";
 import { formatCurrency } from "./months";
 
 interface ResidentsViewProps {
@@ -31,7 +33,7 @@ interface ResidentsViewProps {
   preselectedAptForPayment: number | null;
   onClearPreselectedApt: () => void;
   onToggleShowAllMonths: (val: boolean) => void;
-  onUpdateApartment: (aptNumber: number, patch: Partial<ApartmentRecord>) => void;
+  onUpdateApartment: (aptNumber: number, patch: Partial<Apartment>) => void;
   onRecordPayment: (input: {
     apartmentNumber: number;
     months: string[];
@@ -96,10 +98,6 @@ function expandMonthRange(fromMonth: string, toMonth: string): string[] {
   return out;
 }
 
-function isApartmentExempt(apt: ApartmentRecord): boolean {
-  return (apt as ApartmentRecord & { status?: string }).status === "exempt";
-}
-
 export const ResidentsView: React.FC<ResidentsViewProps> = ({
   t,
   lang,
@@ -118,12 +116,12 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
 }) => {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const [editingApt, setEditingApt] = useState<ApartmentRecord | null>(null);
+  const [editingApt, setEditingApt] = useState<Apartment | null>(null);
   const [editName, setEditName] = useState("");
   const [editPhone, setEditPhone] = useState("");
-  const [editExempt, setEditExempt] = useState(false);
+  const [editStatus, setEditStatus] = useState<ApartmentStatus>("active");
 
-  const [payApt, setPayApt] = useState<ApartmentRecord | null>(null);
+  const [payApt, setPayApt] = useState<Apartment | null>(null);
   const [addMonthsMode, setAddMonthsMode] = useState(false);
   const [fromMonth, setFromMonth] = useState("2026-12");
   const [toMonth, setToMonth] = useState("2026-12");
@@ -133,32 +131,42 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
   const year = (settings.activeMonth || "2026-12").slice(0, 4) || "2026";
   const activeMonth = settings.activeMonth || `${year}-12`;
   const allYearMonths = useMemo(() => getMonthsForYearLocal(year), [year]);
+
   const visibleMonths = useMemo(() => {
     if (settings.showAllMonths) return allYearMonths;
-    const start = settings.startMonth || `${year}-01`;
+    const start = settings.delinquencyStartMonth || `${year}-01`;
     const scoped = allYearMonths.filter((m) => m >= start && m <= activeMonth);
-    return scoped.length ? scoped : allYearMonths;
-  }, [allYearMonths, settings.showAllMonths, settings.startMonth, activeMonth, year]);
+    return scoped.length ? scoped : [activeMonth];
+  }, [allYearMonths, settings.showAllMonths, settings.delinquencyStartMonth, activeMonth, year]);
 
-  const effectiveFee = Number(settings.monthlyFee) || 0;
+  const effectiveFee = useMemo(() => {
+    const cfgFee = building.monthConfigs?.[activeMonth]?.monthlyFee;
+    if (typeof cfgFee === "number" && Number.isFinite(cfgFee) && cfgFee >= 0) {
+      return cfgFee;
+    }
+    return Number(settings.defaultMonthlyFee) || 0;
+  }, [building.monthConfigs, activeMonth, settings.defaultMonthlyFee]);
+
+  const paidIndex = useMemo(() => buildPaidMonthsIndex(building), [building]);
 
   const statusCounts = useMemo(() => {
     let paid = 0;
     let exempt = 0;
     let unpaid = 0;
     for (const a of building.apartments) {
-      if (isApartmentExempt(a)) {
+      const st = getApartmentStatus(a);
+      if (st === "exempt" || st === "vacant") {
         exempt += 1;
-      } else if (a.payments?.[activeMonth]) {
+      } else if (paidIndex.get(a.number)?.has(activeMonth)) {
         paid += 1;
       } else {
         unpaid += 1;
       }
     }
     return { paid, exempt, unpaid };
-  }, [building.apartments, activeMonth]);
+  }, [building.apartments, paidIndex, activeMonth]);
 
-  const openPayModal = (apt: ApartmentRecord) => {
+  const openPayModal = (apt: Apartment) => {
     if (!canRecordPayments) {
       onToast("وضع القراءة فقط: لا تملك صلاحية تسجيل الدفعات.");
       return;
@@ -184,13 +192,14 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return building.apartments.filter((a) => {
-      const exempt = isApartmentExempt(a);
-      const isPaid = !exempt && Boolean(a.payments?.[activeMonth]);
-      const isUnpaid = !exempt && !isPaid;
+      const st = getApartmentStatus(a);
+      const isExempt = st === "exempt" || st === "vacant";
+      const isPaid = !isExempt && Boolean(paidIndex.get(a.number)?.has(activeMonth));
+      const isUnpaid = !isExempt && !isPaid;
 
       if (statusFilter === "paid" && !isPaid) return false;
       if (statusFilter === "unpaid" && !isUnpaid) return false;
-      if (statusFilter === "exempt" && !exempt) return false;
+      if (statusFilter === "exempt" && !isExempt) return false;
 
       if (!q) return true;
       return (
@@ -199,20 +208,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
         (a.phone || "").toLowerCase().includes(q)
       );
     });
-  }, [building.apartments, search, statusFilter, activeMonth]);
-
-  const applyUnpayMonths = (apt: ApartmentRecord, monthsToClear: string[]) => {
-    if (!canRecordPayments || !canEditResidents || monthsToClear.length === 0) return;
-    const nextPayments = { ...(apt.payments || {}) };
-    for (const m of monthsToClear) {
-      delete nextPayments[m];
-    }
-    onUpdateApartment(apt.number, {
-      ...apt,
-      payments: nextPayments,
-    });
-    onCancelPayment?.({ apartmentNumber: apt.number, months: monthsToClear });
-  };
+  }, [building.apartments, search, statusFilter, activeMonth, paidIndex]);
 
   const handleCancelPaymentInModal = () => {
     if (!payApt) return;
@@ -220,10 +216,10 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
       onToast("لا تملك صلاحية إلغاء الدفع");
       return;
     }
-
+    const aptPaid = paidIndex.get(payApt.number) || new Set<string>();
     const candidateMonths = addMonthsMode
-      ? expandMonthRange(fromMonth, toMonth).filter((m) => Boolean(payApt.payments?.[m]))
-      : payApt.payments?.[activeMonth]
+      ? expandMonthRange(fromMonth, toMonth).filter((m) => aptPaid.has(m))
+      : aptPaid.has(activeMonth)
         ? [activeMonth]
         : [];
 
@@ -234,12 +230,12 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
 
     const labels = candidateMonths.map((m) => getMonthLabelLocal(m, lang)).join("، ");
     const ok = window.confirm(
-      `تأكيد إلغاء الدفع لشقة ${payApt.number} عن (${labels}) وإعادتها إلى غير مسدّد؟`
+      `تأكيد إلغاء الدفع لشقة ${payApt.number} عن (${labels})؟`
     );
     if (!ok) return;
 
-    applyUnpayMonths(payApt, candidateMonths);
-    onToast(`تم إلغاء الدفع لشقة ${payApt.number} (${labels})`);
+    onCancelPayment?.({ apartmentNumber: payApt.number, months: candidateMonths });
+    onToast(`تم تحديث طلب إلغاء الدفع لشقة ${payApt.number}`);
     setPayApt(null);
   };
 
@@ -250,7 +246,8 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
       return;
     }
 
-    const currentlyExempt = isApartmentExempt(payApt);
+    const currentStatus = getApartmentStatus(payApt);
+    const currentlyExempt = currentStatus === "exempt";
     const ok = window.confirm(
       currentlyExempt
         ? `تأكيد إلغاء الإعفاء عن شقة ${payApt.number}؟`
@@ -259,9 +256,8 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
     if (!ok) return;
 
     onUpdateApartment(payApt.number, {
-      ...payApt,
       status: currentlyExempt ? "active" : "exempt",
-    } as Partial<ApartmentRecord>);
+    });
     onToast(
       currentlyExempt
         ? `تم إلغاء الإعفاء عن شقة ${payApt.number}`
@@ -276,19 +272,19 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
       return;
     }
     const paidApts = building.apartments.filter(
-      (a) => !isApartmentExempt(a) && Boolean(a.payments?.[activeMonth])
+      (a) => getApartmentStatus(a) === "active" && Boolean(paidIndex.get(a.number)?.has(activeMonth))
     );
     if (paidApts.length === 0) return;
 
     const ok = window.confirm(
-      `إعادة جميع الشقق المسددة (${paidApts.length}) في شهر ${getMonthLabelLocal(activeMonth, lang)} إلى "غير مسدّد"؟`
+      `إلغاء دفعات ${paidApts.length} شقة في شهر ${getMonthLabelLocal(activeMonth, lang)}؟`
     );
     if (!ok) return;
 
     for (const apt of paidApts) {
-      applyUnpayMonths(apt, [activeMonth]);
+      onCancelPayment?.({ apartmentNumber: apt.number, months: [activeMonth] });
     }
-    onToast(`تمت إعادة ${paidApts.length} شقة إلى غير مسدّد`);
+    onToast(`تم إرسال طلب إلغاء دفعات ${paidApts.length} شقة`);
   };
 
   const saveResident = (e: React.FormEvent) => {
@@ -299,31 +295,35 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
       return;
     }
     onUpdateApartment(editingApt.number, {
-      ...editingApt,
       residentName: editName.trim(),
       phone: editPhone.trim(),
-      status: editExempt ? "exempt" : "active",
-    } as Partial<ApartmentRecord>);
+      status: editStatus,
+    });
     onToast(`تم حفظ بيانات شقة ${editingApt.number}`);
     setEditingApt(null);
   };
 
+  const payAptPaidSet = useMemo(() => {
+    if (!payApt) return new Set<string>();
+    return paidIndex.get(payApt.number) || new Set<string>();
+  }, [payApt, paidIndex]);
+
   const selectedMonths = useMemo(() => {
     if (!payApt) return [];
     if (!addMonthsMode) {
-      return payApt.payments?.[activeMonth] ? [] : [activeMonth];
+      return payAptPaidSet.has(activeMonth) ? [] : [activeMonth];
     }
     const range = expandMonthRange(fromMonth, toMonth);
-    return range.filter((m) => !payApt.payments?.[m]);
-  }, [payApt, addMonthsMode, activeMonth, fromMonth, toMonth]);
+    return range.filter((m) => !payAptPaidSet.has(m));
+  }, [payApt, payAptPaidSet, addMonthsMode, activeMonth, fromMonth, toMonth]);
 
   const paidInModalRange = useMemo(() => {
     if (!payApt) return [];
     if (!addMonthsMode) {
-      return payApt.payments?.[activeMonth] ? [activeMonth] : [];
+      return payAptPaidSet.has(activeMonth) ? [activeMonth] : [];
     }
-    return expandMonthRange(fromMonth, toMonth).filter((m) => Boolean(payApt.payments?.[m]));
-  }, [payApt, addMonthsMode, activeMonth, fromMonth, toMonth]);
+    return expandMonthRange(fromMonth, toMonth).filter((m) => payAptPaidSet.has(m));
+  }, [payApt, payAptPaidSet, addMonthsMode, activeMonth, fromMonth, toMonth]);
 
   const totalSelectedAmount = selectedMonths.length * effectiveFee;
 
@@ -355,19 +355,33 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
     const completedApt = payApt;
     setPayApt(null);
 
-    const receiptToShow: ReceiptRecord = res.receipt || {
-      id: `RCP-${building.id}-${completedApt.number}-${Date.now()}`,
-      buildingId: building.id,
-      apartmentNumber: completedApt.number,
-      months: sortedMonths,
-      amount,
-      method,
-      recordedMonth: activeMonth,
-      issuedAt: new Date().toISOString(),
-      note: note.trim() || undefined,
-    };
-
-    onReceiptIssued(receiptToShow);
+    if (res.receipt) {
+      onReceiptIssued(res.receipt);
+    } else {
+      const fallbackReceipt: ReceiptRecord = {
+        id: `rcp_${building.id}_${completedApt.number}_${Date.now()}`,
+        receiptNo: `SND-B${String(building.id).padStart(2, "0")}-${activeMonth.replace("-", "")}-0001`,
+        buildingId: building.id,
+        apartmentNumber: completedApt.number,
+        residentName: completedApt.residentName,
+        phone: completedApt.phone,
+        recordedMonth: activeMonth,
+        fromMonth: sortedMonths[0],
+        toMonth: sortedMonths[sortedMonths.length - 1],
+        monthlyRate: effectiveFee,
+        totalAmount: amount,
+        items: sortedMonths.map((m) => ({
+          month: m,
+          amount: effectiveFee,
+          category: m < activeMonth ? "arrears" : m > activeMonth ? "advance" : "current",
+        })),
+        paymentMethod: method,
+        note: note.trim(),
+        createdAt: new Date().toISOString(),
+        status: "active",
+      };
+      onReceiptIssued(fallbackReceipt);
+    }
   };
 
   return (
@@ -387,7 +401,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
           <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#dde2e8] text-xs cursor-pointer">
             <input
               type="checkbox"
-              checked={settings.showAllMonths}
+              checked={Boolean(settings.showAllMonths)}
               onChange={(e) => onToggleShowAllMonths(e.target.checked)}
             />
             <span>إظهار كل الأشهر</span>
@@ -442,14 +456,14 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
             </button>
           </div>
 
-          {canRecordPayments && canEditResidents && statusCounts.paid > 0 && (
+          {canRecordPayments && canEditResidents && statusCounts.paid > 0 && onCancelPayment && (
             <button
               type="button"
               onClick={handleResetPaidActiveMonth}
               className="h-8 px-3 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold inline-flex items-center gap-1.5"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              <span>تصفير التجربة (الشهر النشط)</span>
+              <span>إلغاء دفعات الشهر النشط</span>
             </button>
           )}
         </div>
@@ -472,9 +486,11 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
           </thead>
           <tbody className="divide-y divide-[#eef2f6]">
             {filtered.map((apt) => {
-              const exempt = isApartmentExempt(apt);
-              const isPaidActive = !exempt && Boolean(apt.payments?.[activeMonth]);
-              const unpaidCount = visibleMonths.filter((m) => !apt.payments?.[m]).length;
+              const st = getApartmentStatus(apt);
+              const exempt = st === "exempt" || st === "vacant";
+              const aptPaidSet = paidIndex.get(apt.number) || new Set<string>();
+              const isPaidActive = !exempt && aptPaidSet.has(activeMonth);
+              const unpaidCount = visibleMonths.filter((m) => !aptPaidSet.has(m)).length;
 
               return (
                 <tr key={apt.number} className="group hover:bg-[#f8fafc] transition-colors">
@@ -497,7 +513,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                             setEditingApt(apt);
                             setEditName(apt.residentName || "");
                             setEditPhone(apt.phone || "");
-                            setEditExempt(exempt);
+                            setEditStatus(st);
                           }}
                           title="تعديل"
                           className="h-8 px-2.5 rounded-lg border border-[#d1d7df] bg-white hover:bg-slate-50 text-[#0f2942] text-xs font-semibold inline-flex items-center gap-1"
@@ -512,9 +528,13 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                     </div>
                   </td>
                   <td className="py-3 px-4 whitespace-nowrap text-center">
-                    {exempt ? (
+                    {st === "exempt" ? (
                       <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-sky-50 text-sky-800 border border-sky-200 font-semibold">
                         معفى
+                      </span>
+                    ) : st === "vacant" ? (
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200 font-semibold">
+                        شاغر
                       </span>
                     ) : isPaidActive ? (
                       <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">
@@ -588,14 +608,15 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
               placeholder="رقم الهاتف"
               className="w-full h-9 px-3 rounded-lg border border-slate-300 text-xs"
             />
-            <label className="flex items-center gap-2 text-xs text-[#0f2942] pt-1 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={editExempt}
-                onChange={(e) => setEditExempt(e.target.checked)}
-              />
-              <span>معفى من المساهمة</span>
-            </label>
+            <select
+              value={editStatus}
+              onChange={(e) => setEditStatus(e.target.value as ApartmentStatus)}
+              className="w-full h-9 px-3 rounded-lg border border-slate-300 text-xs bg-white"
+            >
+              <option value="active">نشط (خاضع للمساهمة)</option>
+              <option value="exempt">معفى من المساهمة</option>
+              <option value="vacant">شاغر</option>
+            </select>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
@@ -633,7 +654,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                 </h2>
                 <p className="text-[11px] text-[#64748b]">
                   الشهر الحالي: {getMonthLabelLocal(activeMonth, lang)}
-                  {payApt.payments?.[activeMonth] ? " (مدفوع)" : ""}
+                  {payAptPaidSet.has(activeMonth) ? " (مدفوع)" : ""}
                 </p>
               </div>
               <button type="button" onClick={() => setPayApt(null)}>
@@ -734,7 +755,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t text-xs">
               <div className="flex flex-wrap items-center gap-1.5">
-                {canRecordPayments && canEditResidents && paidInModalRange.length > 0 && (
+                {canRecordPayments && canEditResidents && paidInModalRange.length > 0 && onCancelPayment && (
                   <button
                     type="button"
                     onClick={handleCancelPaymentInModal}
@@ -752,7 +773,7 @@ export const ResidentsView: React.FC<ResidentsViewProps> = ({
                   >
                     <ShieldOff className="w-3.5 h-3.5" />
                     <span>
-                      {isApartmentExempt(payApt) ? "إلغاء الإعفاء" : "إعفاء من الدفع"}
+                      {getApartmentStatus(payApt) === "exempt" ? "إلغاء الإعفاء" : "إعفاء من الدفع"}
                     </span>
                   </button>
                 )}
