@@ -63,9 +63,9 @@ export const ACCOUNT_META: Record<AccountId, AccountMeta> = {
     id: "tech_coordinator",
     role: "tech_coordinator",
     defaultUsername: "haddanemohamed17@gmail.com",
-    labelAr: "المدير العام",
-    labelFr: "Administrateur général",
-    labelEn: "General Administrator",
+    labelAr: "المنسق التقني (مراقبة وصيانة)",
+    labelFr: "Coordinateur technique",
+    labelEn: "Tech Coordinator",
   },
   building_1: {
     id: "building_1",
@@ -130,7 +130,7 @@ export const EMAIL_RBAC_MAP: Record<
     role: "tech_coordinator",
     accountId: "tech_coordinator",
     canEdit: true,
-    label: "المدير العام",
+    label: "المنسق التقني (مراقبة وصيانة)",
   },
   "kadermeddad036@gmail.com": {
     role: "president",
