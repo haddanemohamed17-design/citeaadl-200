@@ -20,6 +20,24 @@ export default defineConfig(() => {
             return;
           }
           const distDir = path.resolve(__dirname, 'dist');
+          // Copy PWA & root static files into dist/
+          const filesToCopy = [
+            'manifest.json',
+            'sw.js',
+            'icon.svg',
+            'icon-192.png',
+            'icon-512.png',
+            'icon-maskable-512.png',
+            'apple-touch-icon.png',
+            'config.js',
+            'cloud.js',
+          ];
+          for (const file of filesToCopy) {
+            const srcFile = path.resolve(__dirname, file);
+            if (fs.existsSync(srcFile)) {
+              fs.copyFileSync(srcFile, path.join(distDir, file));
+            }
+          }
           const srcAssets = path.resolve(__dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
