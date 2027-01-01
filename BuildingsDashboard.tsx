@@ -1,8 +1,8 @@
-import React from "react";
+import React, { useMemo } from "react";
 import { ArrowLeft, ArrowRight, AlertTriangle, Building2, Plus } from "lucide-react";
 import { Dictionary } from "./i18n";
 import { getBuildingDisplayName } from "./useAppStore";
-import { BuildingId, BuildingMonthSummary, Lang, NavTab } from "./types";
+import { BuildingData, BuildingId, BuildingMonthSummary, Lang, NavTab } from "./types";
 import { formatCurrency, formatMonthLabel } from "./months";
 
 interface BuildingsDashboardProps {
@@ -10,9 +10,13 @@ interface BuildingsDashboardProps {
   lang: Lang;
   activeMonth: string;
   selectedBuildingId: BuildingId;
+  selectedBuilding?: BuildingData;
+  selectedSummary?: BuildingMonthSummary;
+  buildingsList?: BuildingData[];
   summaries: BuildingMonthSummary[];
   totals: BuildingMonthSummary;
   alertCounts: Record<BuildingId, number>;
+  canViewAllBuildings?: boolean;
   onSelectBuilding: (id: BuildingId, goToTab?: NavTab) => void;
   onNavigate: (tab: NavTab) => void;
   onChangeMonth: (month: string) => void;
@@ -23,16 +27,38 @@ export const BuildingsDashboard: React.FC<BuildingsDashboardProps> = ({
   lang,
   activeMonth,
   selectedBuildingId,
+  selectedSummary,
   summaries,
   totals,
   alertCounts,
+  canViewAllBuildings = true,
   onSelectBuilding,
   onNavigate,
   onChangeMonth,
 }) => {
   const isRTL = lang === "ar";
-  const totalAlerts = Object.values(alertCounts).reduce((a, b) => a + b, 0);
   const Chevron = isRTL ? ArrowLeft : ArrowRight;
+
+  const currentSummary = useMemo(
+    () =>
+      selectedSummary ??
+      summaries.find((s) => s.buildingId === selectedBuildingId) ??
+      totals,
+    [selectedSummary, summaries, selectedBuildingId, totals]
+  );
+
+  const showPortfolioTotals = canViewAllBuildings && summaries.length > 1;
+
+  const totalAlerts = useMemo(
+    () =>
+      summaries.reduce(
+        (acc, s) => acc + (alertCounts[s.buildingId] || 0),
+        0
+      ),
+    [summaries, alertCounts]
+  );
+
+  const selectedBuildingName = getBuildingDisplayName(selectedBuildingId, lang);
 
   return (
     <div className="space-y-6">
@@ -66,51 +92,123 @@ export const BuildingsDashboard: React.FC<BuildingsDashboardProps> = ({
         </div>
       </div>
 
-      {/* Neighborhood KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-white border border-[#dde2e8] rounded-xl p-4 sm:p-5">
-          <div className="text-xs text-[#5c6877] font-medium">{t.metrics.remainingBalance}</div>
-          <div className="mt-1.5 text-xl sm:text-2xl font-bold font-mono tabular-nums text-[#123a63]">
-            {formatCurrency(totals.remainingBalance, lang)}
-          </div>
-          <div className="mt-1 text-xs text-[#6b7280] tabular-nums">
-            {t.metrics.previousBalance}: {formatCurrency(totals.previousBalance, lang)}
-          </div>
+      {/* 1. Selected Building KPI Strip (العمارة المخصّصة فقط) */}
+      <section className="space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-bold text-[#123a63]">
+            {lang === "ar"
+              ? `مبالغ ${selectedBuildingName} فقط`
+              : lang === "fr"
+                ? `Soldes de ${selectedBuildingName} uniquement`
+                : `${selectedBuildingName} Totals Only`}
+          </h2>
+          <span className="text-[11px] font-medium text-[#5c6877]">
+            {lang === "ar" ? "العمارة المحددة" : lang === "fr" ? "Sélection active" : "Selected"}
+          </span>
         </div>
 
-        <div className="bg-white border border-[#dde2e8] rounded-xl p-4 sm:p-5">
-          <div className="text-xs text-[#5c6877] font-medium">{t.metrics.subscribersRatio}</div>
-          <div className="mt-1.5 text-xl sm:text-2xl font-bold font-mono tabular-nums text-[#111827]">
-            {totals.paidApartmentsCount}/{totals.totalApartments}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div className="bg-white border-2 border-[#123a63]/20 rounded-xl p-4 sm:p-5">
+            <div className="text-xs text-[#5c6877] font-medium">{t.metrics.remainingBalance}</div>
+            <div className="mt-1.5 text-xl sm:text-2xl font-bold font-mono tabular-nums text-[#123a63]">
+              {formatCurrency(currentSummary.remainingBalance, lang)}
+            </div>
+            <div className="mt-1 text-xs text-[#6b7280] tabular-nums">
+              {t.metrics.previousBalance}: {formatCurrency(currentSummary.previousBalance, lang)}
+            </div>
           </div>
-          <div className="mt-2 h-1.5 w-full rounded-full bg-[#e5e9ef] overflow-hidden">
-            <div
-              className="h-full bg-[#123a63] rounded-full transition-all"
-              style={{ width: `${Math.min(100, totals.collectionRatePercent)}%` }}
-            />
-          </div>
-        </div>
 
-        <div className="bg-white border border-[#dde2e8] rounded-xl p-4 sm:p-5">
-          <div className="text-xs text-[#5c6877] font-medium">{t.metrics.subscriptions}</div>
-          <div className="mt-1.5 text-xl sm:text-2xl font-bold font-mono tabular-nums text-[#15803d]">
-            {formatCurrency(totals.totalSubscriptionsCollected, lang)}
+          <div className="bg-white border border-[#dde2e8] rounded-xl p-4 sm:p-5">
+            <div className="text-xs text-[#5c6877] font-medium">{t.metrics.subscribersRatio}</div>
+            <div className="mt-1.5 text-xl sm:text-2xl font-bold font-mono tabular-nums text-[#111827]">
+              {currentSummary.paidApartmentsCount}/{currentSummary.totalApartments}
+            </div>
+            <div className="mt-2 h-1.5 w-full rounded-full bg-[#e5e9ef] overflow-hidden">
+              <div
+                className="h-full bg-[#123a63] rounded-full transition-all"
+                style={{ width: `${Math.min(100, currentSummary.collectionRatePercent)}%` }}
+              />
+            </div>
           </div>
-          <div className="mt-1 text-xs text-[#6b7280] tabular-nums">
-            {t.metrics.collectionRate}: {totals.collectionRatePercent}%
-          </div>
-        </div>
 
-        <div className="bg-white border border-[#dde2e8] rounded-xl p-4 sm:p-5">
-          <div className="text-xs text-[#5c6877] font-medium">{t.metrics.expenses}</div>
-          <div className="mt-1.5 text-xl sm:text-2xl font-bold font-mono tabular-nums text-[#b91c1c]">
-            {formatCurrency(totals.totalExpenses, lang)}
+          <div className="bg-white border border-[#dde2e8] rounded-xl p-4 sm:p-5">
+            <div className="text-xs text-[#5c6877] font-medium">{t.metrics.subscriptions}</div>
+            <div className="mt-1.5 text-xl sm:text-2xl font-bold font-mono tabular-nums text-[#15803d]">
+              {formatCurrency(currentSummary.totalSubscriptionsCollected, lang)}
+            </div>
+            <div className="mt-1 text-xs text-[#6b7280] tabular-nums">
+              {t.metrics.collectionRate}: {currentSummary.collectionRatePercent}%
+            </div>
           </div>
-          <div className="mt-1 text-xs text-[#6b7280] tabular-nums">
-            {t.metrics.expenseRatio}: {totals.expenseRatioPercent}%
+
+          <div className="bg-white border border-[#dde2e8] rounded-xl p-4 sm:p-5">
+            <div className="text-xs text-[#5c6877] font-medium">{t.metrics.expenses}</div>
+            <div className="mt-1.5 text-xl sm:text-2xl font-bold font-mono tabular-nums text-[#b91c1c]">
+              {formatCurrency(currentSummary.totalExpenses, lang)}
+            </div>
+            <div className="mt-1 text-xs text-[#6b7280] tabular-nums">
+              {t.metrics.expenseRatio}: {currentSummary.expenseRatioPercent}%
+            </div>
           </div>
         </div>
-      </div>
+      </section>
+
+      {/* 2. Portfolio Totals Strip (الإجمالي العام لجميع العمارات المسموحة) */}
+      {showPortfolioTotals && (
+        <section className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-[#374151]">
+              {t.buildingsTotalRow}
+            </h2>
+            <span className="text-[11px] font-medium text-[#5c6877]">
+              {lang === "ar"
+                ? `مجموع ${summaries.length} عمارات`
+                : lang === "fr"
+                  ? `Total ${summaries.length} immeubles`
+                  : `${summaries.length} buildings total`}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div className="bg-[#f8fafc] border border-[#dde2e8] rounded-xl p-4">
+              <div className="text-xs text-[#5c6877] font-medium">{t.metrics.remainingBalance}</div>
+              <div className="mt-1 text-lg sm:text-xl font-bold font-mono tabular-nums text-[#123a63]">
+                {formatCurrency(totals.remainingBalance, lang)}
+              </div>
+              <div className="mt-1 text-[11px] text-[#6b7280] tabular-nums">
+                {t.metrics.previousBalance}: {formatCurrency(totals.previousBalance, lang)}
+              </div>
+            </div>
+
+            <div className="bg-[#f8fafc] border border-[#dde2e8] rounded-xl p-4">
+              <div className="text-xs text-[#5c6877] font-medium">{t.metrics.subscribersRatio}</div>
+              <div className="mt-1 text-lg sm:text-xl font-bold font-mono tabular-nums text-[#111827]">
+                {totals.paidApartmentsCount}/{totals.totalApartments}
+              </div>
+              <div className="mt-1 text-[11px] text-[#6b7280] tabular-nums">
+                {t.metrics.collectionRate}: {totals.collectionRatePercent}%
+              </div>
+            </div>
+
+            <div className="bg-[#f8fafc] border border-[#dde2e8] rounded-xl p-4">
+              <div className="text-xs text-[#5c6877] font-medium">{t.metrics.subscriptions}</div>
+              <div className="mt-1 text-lg sm:text-xl font-bold font-mono tabular-nums text-[#15803d]">
+                {formatCurrency(totals.totalSubscriptionsCollected, lang)}
+              </div>
+            </div>
+
+            <div className="bg-[#f8fafc] border border-[#dde2e8] rounded-xl p-4">
+              <div className="text-xs text-[#5c6877] font-medium">{t.metrics.expenses}</div>
+              <div className="mt-1 text-lg sm:text-xl font-bold font-mono tabular-nums text-[#b91c1c]">
+                {formatCurrency(totals.totalExpenses, lang)}
+              </div>
+              <div className="mt-1 text-[11px] text-[#6b7280] tabular-nums">
+                {t.metrics.expenseRatio}: {totals.expenseRatioPercent}%
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Elevator Alert Banner if any building has alerts */}
       {totalAlerts > 0 && (
@@ -136,7 +234,7 @@ export const BuildingsDashboard: React.FC<BuildingsDashboardProps> = ({
         </div>
       )}
 
-      {/* Buildings 1..5 Summary Table */}
+      {/* Buildings Summary Table */}
       <div className="bg-white border border-[#dde2e8] rounded-xl overflow-hidden">
         <div className="px-5 py-4 border-b border-[#eaedf2] flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -255,33 +353,35 @@ export const BuildingsDashboard: React.FC<BuildingsDashboardProps> = ({
               })}
 
               {/* Totals Row: مجموع العمارات */}
-              <tr className="bg-[#edf2f7] font-bold text-[#123a63] border-t-2 border-[#123a63]/20">
-                <td className="py-4 px-4">{t.buildingsTotalRow}</td>
-                <td className="py-4 px-4 text-end font-mono tabular-nums">
-                  {formatCurrency(totals.previousBalance, lang)}
-                </td>
-                <td className="py-4 px-4 text-center font-mono tabular-nums">
-                  {totals.paidApartmentsCount}/{totals.totalApartments} ({totals.collectionRatePercent}%)
-                </td>
-                <td className="py-4 px-4 text-end font-mono tabular-nums text-[#15803d]">
-                  {formatCurrency(totals.totalSubscriptionsCollected, lang)}
-                </td>
-                <td className="py-4 px-4 text-end font-mono tabular-nums text-[#b91c1c]">
-                  {formatCurrency(totals.totalExpenses, lang)}
-                </td>
-                <td className="py-4 px-4 text-end font-mono tabular-nums text-base">
-                  {formatCurrency(totals.remainingBalance, lang)}
-                </td>
-                <td className="py-4 px-4 text-end">
-                  <button
-                    type="button"
-                    onClick={() => onNavigate("statements")}
-                    className="px-3 py-1.5 rounded-md text-xs font-semibold bg-[#123a63] text-white hover:bg-[#0c2845] whitespace-nowrap"
-                  >
-                    {t.statements.monthlyTab}
-                  </button>
-                </td>
-              </tr>
+              {showPortfolioTotals && (
+                <tr className="bg-[#edf2f7] font-bold text-[#123a63] border-t-2 border-[#123a63]/20">
+                  <td className="py-4 px-4">{t.buildingsTotalRow}</td>
+                  <td className="py-4 px-4 text-end font-mono tabular-nums">
+                    {formatCurrency(totals.previousBalance, lang)}
+                  </td>
+                  <td className="py-4 px-4 text-center font-mono tabular-nums">
+                    {totals.paidApartmentsCount}/{totals.totalApartments} ({totals.collectionRatePercent}%)
+                  </td>
+                  <td className="py-4 px-4 text-end font-mono tabular-nums text-[#15803d]">
+                    {formatCurrency(totals.totalSubscriptionsCollected, lang)}
+                  </td>
+                  <td className="py-4 px-4 text-end font-mono tabular-nums text-[#b91c1c]">
+                    {formatCurrency(totals.totalExpenses, lang)}
+                  </td>
+                  <td className="py-4 px-4 text-end font-mono tabular-nums text-base">
+                    {formatCurrency(totals.remainingBalance, lang)}
+                  </td>
+                  <td className="py-4 px-4 text-end">
+                    <button
+                      type="button"
+                      onClick={() => onNavigate("statements")}
+                      className="px-3 py-1.5 rounded-md text-xs font-semibold bg-[#123a63] text-white hover:bg-[#0c2845] whitespace-nowrap"
+                    >
+                      {t.statements.monthlyTab}
+                    </button>
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -295,10 +395,10 @@ export const BuildingsDashboard: React.FC<BuildingsDashboardProps> = ({
           className="text-start bg-white border border-[#dde2e8] hover:border-[#123a63] rounded-xl p-4 transition-colors"
         >
           <div className="text-xs text-[#5c6877] font-medium">
-            {getBuildingDisplayName(selectedBuildingId, lang)} · {t.nav.receipts}
+            {selectedBuildingName} · {t.nav.receipts}
           </div>
           <div className="mt-1 text-lg font-bold font-mono tabular-nums text-[#123a63]">
-            {summaries.find((x) => x.buildingId === selectedBuildingId)?.activeReceiptsCount || 0}{" "}
+            {currentSummary.activeReceiptsCount || 0}{" "}
             <span className="text-xs font-sans font-normal text-[#6b7280]">
               {t.metrics.activeReceipts}
             </span>
@@ -311,13 +411,10 @@ export const BuildingsDashboard: React.FC<BuildingsDashboardProps> = ({
           className="text-start bg-white border border-[#dde2e8] hover:border-[#123a63] rounded-xl p-4 transition-colors"
         >
           <div className="text-xs text-[#5c6877] font-medium">
-            {getBuildingDisplayName(selectedBuildingId, lang)} · {t.nav.expenses}
+            {selectedBuildingName} · {t.nav.expenses}
           </div>
           <div className="mt-1 text-lg font-bold font-mono tabular-nums text-[#b91c1c]">
-            {formatCurrency(
-              summaries.find((x) => x.buildingId === selectedBuildingId)?.totalExpenses || 0,
-              lang
-            )}
+            {formatCurrency(currentSummary.totalExpenses || 0, lang)}
           </div>
         </button>
 
@@ -330,10 +427,7 @@ export const BuildingsDashboard: React.FC<BuildingsDashboardProps> = ({
           <div className="mt-1 text-lg font-bold font-mono tabular-nums text-[#111827]">
             {activeMonth} ·{" "}
             <span className="text-xs font-sans font-medium text-[#5c6877]">
-              {formatCurrency(
-                summaries.find((x) => x.buildingId === selectedBuildingId)?.monthlyFee || 500,
-                lang
-              )}
+              {formatCurrency(currentSummary.monthlyFee || 500, lang)}
             </span>
           </div>
         </button>
