@@ -15,6 +15,10 @@ interface BuildingsDashboardProps {
   buildingsList?: BuildingData[];
   summaries: BuildingMonthSummary[];
   totals: BuildingMonthSummary;
+  portfolioSummaries?: BuildingMonthSummary[];
+  portfolioTotals?: BuildingMonthSummary;
+  portfolioAlertCounts?: Record<BuildingId, number>;
+  allowedBuildingIds?: BuildingId[];
   alertCounts: Record<BuildingId, number>;
   canViewAllBuildings?: boolean;
   onSelectBuilding: (id: BuildingId, goToTab?: NavTab) => void;
@@ -30,6 +34,10 @@ export const BuildingsDashboard: React.FC<BuildingsDashboardProps> = ({
   selectedSummary,
   summaries,
   totals,
+  portfolioSummaries,
+  portfolioTotals,
+  portfolioAlertCounts,
+  allowedBuildingIds,
   alertCounts,
   canViewAllBuildings = true,
   onSelectBuilding,
@@ -39,26 +47,37 @@ export const BuildingsDashboard: React.FC<BuildingsDashboardProps> = ({
   const isRTL = lang === "ar";
   const Chevron = isRTL ? ArrowLeft : ArrowRight;
 
+  const tableSummaries = useMemo(
+    () => (portfolioSummaries && portfolioSummaries.length > 0 ? portfolioSummaries : summaries),
+    [portfolioSummaries, summaries]
+  );
+
+  const effectiveTotals = portfolioTotals ?? totals;
+  const effectiveAlerts = portfolioAlertCounts ?? alertCounts;
+
   const currentSummary = useMemo(
     () =>
       selectedSummary ??
+      tableSummaries.find((s) => s.buildingId === selectedBuildingId) ??
       summaries.find((s) => s.buildingId === selectedBuildingId) ??
       totals,
-    [selectedSummary, summaries, selectedBuildingId, totals]
+    [selectedSummary, tableSummaries, summaries, selectedBuildingId, totals]
   );
 
-  const showPortfolioTotals = canViewAllBuildings && summaries.length > 1;
+  const showPortfolioTotals = tableSummaries.length > 1;
 
   const totalAlerts = useMemo(
     () =>
-      summaries.reduce(
-        (acc, s) => acc + (alertCounts[s.buildingId] || 0),
-        0
-      ),
-    [summaries, alertCounts]
+      canViewAllBuildings
+        ? tableSummaries.reduce((acc, s) => acc + (effectiveAlerts[s.buildingId] || 0), 0)
+        : effectiveAlerts[selectedBuildingId] || 0,
+    [canViewAllBuildings, tableSummaries, effectiveAlerts, selectedBuildingId]
   );
 
   const selectedBuildingName = getBuildingDisplayName(selectedBuildingId, lang);
+
+  const isBuildingAllowed = (id: BuildingId) =>
+    !allowedBuildingIds || allowedBuildingIds.includes(id);
 
   return (
     <div className="space-y-6">
@@ -153,7 +172,7 @@ export const BuildingsDashboard: React.FC<BuildingsDashboardProps> = ({
         </div>
       </section>
 
-      {/* 2. Portfolio Totals Strip (الإجمالي العام لجميع العمارات المسموحة) */}
+      {/* 2. Portfolio Totals Strip (مجموع العمارات) */}
       {showPortfolioTotals && (
         <section className="space-y-2.5">
           <div className="flex items-center justify-between gap-2">
@@ -162,10 +181,10 @@ export const BuildingsDashboard: React.FC<BuildingsDashboardProps> = ({
             </h2>
             <span className="text-[11px] font-medium text-[#5c6877]">
               {lang === "ar"
-                ? `مجموع ${summaries.length} عمارات`
+                ? `مجموع ${tableSummaries.length} عمارات`
                 : lang === "fr"
-                  ? `Total ${summaries.length} immeubles`
-                  : `${summaries.length} buildings total`}
+                  ? `Total ${tableSummaries.length} immeubles`
+                  : `${tableSummaries.length} buildings total`}
             </span>
           </div>
 
@@ -173,44 +192,44 @@ export const BuildingsDashboard: React.FC<BuildingsDashboardProps> = ({
             <div className="bg-[#f8fafc] border border-[#dde2e8] rounded-xl p-4">
               <div className="text-xs text-[#5c6877] font-medium">{t.metrics.remainingBalance}</div>
               <div className="mt-1 text-lg sm:text-xl font-bold font-mono tabular-nums text-[#123a63]">
-                {formatCurrency(totals.remainingBalance, lang)}
+                {formatCurrency(effectiveTotals.remainingBalance, lang)}
               </div>
               <div className="mt-1 text-[11px] text-[#6b7280] tabular-nums">
-                {t.metrics.previousBalance}: {formatCurrency(totals.previousBalance, lang)}
+                {t.metrics.previousBalance}: {formatCurrency(effectiveTotals.previousBalance, lang)}
               </div>
             </div>
 
             <div className="bg-[#f8fafc] border border-[#dde2e8] rounded-xl p-4">
               <div className="text-xs text-[#5c6877] font-medium">{t.metrics.subscribersRatio}</div>
               <div className="mt-1 text-lg sm:text-xl font-bold font-mono tabular-nums text-[#111827]">
-                {totals.paidApartmentsCount}/{totals.totalApartments}
+                {effectiveTotals.paidApartmentsCount}/{effectiveTotals.totalApartments}
               </div>
               <div className="mt-1 text-[11px] text-[#6b7280] tabular-nums">
-                {t.metrics.collectionRate}: {totals.collectionRatePercent}%
+                {t.metrics.collectionRate}: {effectiveTotals.collectionRatePercent}%
               </div>
             </div>
 
             <div className="bg-[#f8fafc] border border-[#dde2e8] rounded-xl p-4">
               <div className="text-xs text-[#5c6877] font-medium">{t.metrics.subscriptions}</div>
               <div className="mt-1 text-lg sm:text-xl font-bold font-mono tabular-nums text-[#15803d]">
-                {formatCurrency(totals.totalSubscriptionsCollected, lang)}
+                {formatCurrency(effectiveTotals.totalSubscriptionsCollected, lang)}
               </div>
             </div>
 
             <div className="bg-[#f8fafc] border border-[#dde2e8] rounded-xl p-4">
               <div className="text-xs text-[#5c6877] font-medium">{t.metrics.expenses}</div>
               <div className="mt-1 text-lg sm:text-xl font-bold font-mono tabular-nums text-[#b91c1c]">
-                {formatCurrency(totals.totalExpenses, lang)}
+                {formatCurrency(effectiveTotals.totalExpenses, lang)}
               </div>
               <div className="mt-1 text-[11px] text-[#6b7280] tabular-nums">
-                {t.metrics.expenseRatio}: {totals.expenseRatioPercent}%
+                {t.metrics.expenseRatio}: {effectiveTotals.expenseRatioPercent}%
               </div>
             </div>
           </div>
         </section>
       )}
 
-      {/* Elevator Alert Banner if any building has alerts */}
+      {/* Elevator Alert Banner if alerts exist */}
       {totalAlerts > 0 && (
         <div className="bg-[#fffbeb] border border-[#f59e0b]/40 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-3">
@@ -271,15 +290,18 @@ export const BuildingsDashboard: React.FC<BuildingsDashboardProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-[#eef1f5]">
-              {summaries.map((s) => {
+              {tableSummaries.map((s) => {
                 const isSelected = s.buildingId === selectedBuildingId;
-                const alerts = alertCounts[s.buildingId] || 0;
+                const allowed = isBuildingAllowed(s.buildingId);
+                const alerts = effectiveAlerts[s.buildingId] || 0;
                 return (
                   <tr
                     key={s.buildingId}
-                    onClick={() => onSelectBuilding(s.buildingId)}
-                    className={`cursor-pointer transition-colors ${
-                      isSelected ? "bg-[#f0f5fb]" : "hover:bg-[#f8fafc]"
+                    onClick={() => allowed && onSelectBuilding(s.buildingId)}
+                    className={`transition-colors ${
+                      allowed ? "cursor-pointer" : "opacity-80"
+                    } ${
+                      isSelected ? "bg-[#f0f5fb]" : allowed ? "hover:bg-[#f8fafc]" : ""
                     }`}
                   >
                     <td className="py-3.5 px-4">
@@ -337,16 +359,22 @@ export const BuildingsDashboard: React.FC<BuildingsDashboardProps> = ({
                     </td>
 
                     <td className="py-3.5 px-4 text-end">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onSelectBuilding(s.buildingId, "residents");
-                        }}
-                        className="px-3 py-1.5 rounded-md text-xs font-semibold text-[#123a63] bg-white border border-[#d1d7df] hover:bg-[#123a63] hover:text-white hover:border-[#123a63] transition-colors whitespace-nowrap"
-                      >
-                        {t.nav.residents}
-                      </button>
+                      {allowed ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onSelectBuilding(s.buildingId, "residents");
+                          }}
+                          className="px-3 py-1.5 rounded-md text-xs font-semibold text-[#123a63] bg-white border border-[#d1d7df] hover:bg-[#123a63] hover:text-white hover:border-[#123a63] transition-colors whitespace-nowrap"
+                        >
+                          {t.nav.residents}
+                        </button>
+                      ) : (
+                        <span className="text-[11px] font-medium text-[#6b7280] whitespace-nowrap">
+                          {lang === "ar" ? "قراءة فقط" : lang === "fr" ? "Lecture" : "Read-only"}
+                        </span>
+                      )}
                     </td>
                   </tr>
                 );
@@ -357,19 +385,19 @@ export const BuildingsDashboard: React.FC<BuildingsDashboardProps> = ({
                 <tr className="bg-[#edf2f7] font-bold text-[#123a63] border-t-2 border-[#123a63]/20">
                   <td className="py-4 px-4">{t.buildingsTotalRow}</td>
                   <td className="py-4 px-4 text-end font-mono tabular-nums">
-                    {formatCurrency(totals.previousBalance, lang)}
+                    {formatCurrency(effectiveTotals.previousBalance, lang)}
                   </td>
                   <td className="py-4 px-4 text-center font-mono tabular-nums">
-                    {totals.paidApartmentsCount}/{totals.totalApartments} ({totals.collectionRatePercent}%)
+                    {effectiveTotals.paidApartmentsCount}/{effectiveTotals.totalApartments} ({effectiveTotals.collectionRatePercent}%)
                   </td>
                   <td className="py-4 px-4 text-end font-mono tabular-nums text-[#15803d]">
-                    {formatCurrency(totals.totalSubscriptionsCollected, lang)}
+                    {formatCurrency(effectiveTotals.totalSubscriptionsCollected, lang)}
                   </td>
                   <td className="py-4 px-4 text-end font-mono tabular-nums text-[#b91c1c]">
-                    {formatCurrency(totals.totalExpenses, lang)}
+                    {formatCurrency(effectiveTotals.totalExpenses, lang)}
                   </td>
                   <td className="py-4 px-4 text-end font-mono tabular-nums text-base">
-                    {formatCurrency(totals.remainingBalance, lang)}
+                    {formatCurrency(effectiveTotals.remainingBalance, lang)}
                   </td>
                   <td className="py-4 px-4 text-end">
                     <button
