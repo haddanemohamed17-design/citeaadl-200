@@ -61,7 +61,7 @@ const EMAIL_TO_PROFILE: Record<
     assignedBuildingId: 4,
     displayName: "رئيس العمارة 4",
   },
-  "gestionnaireapc3814@gmail.com": {
+  "nouidirlarbi@gmail.com": {
     role: "building_head",
     assignedBuildingId: 5,
     displayName: "رئيس العمارة 5",
