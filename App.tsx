@@ -286,6 +286,28 @@ export default function App() {
     [summaries, activeMonth]
   );
 
+  // ملخص وإجمالي كامل المحفظة (1 إلى 5) للعرض الإحصائي الموحد للجميع
+  const portfolioSummaries = useMemo(
+    () =>
+      BUILDING_IDS.map((id) =>
+        computeBuildingMonthSummary(db.buildings[id], activeMonth, db.settings)
+      ).filter(Boolean),
+    [db.buildings, activeMonth, db.settings]
+  );
+
+  const portfolioTotals = useMemo(
+    () => computeTotalsSummary(portfolioSummaries, activeMonth),
+    [portfolioSummaries, activeMonth]
+  );
+
+  const portfolioAlertCounts = useMemo(() => {
+    const counts = {} as Record<BuildingId, number>;
+    for (const id of BUILDING_IDS) {
+      counts[id] = computeBuildingArrears(db.buildings[id], activeMonth, db.settings).alertCount;
+    }
+    return counts;
+  }, [db.buildings, activeMonth, db.settings]);
+
   const selectedBuildingSummary = useMemo(
     () =>
       summaries.find((s) => s.buildingId === effectiveBuildingId) ??
@@ -300,10 +322,10 @@ export default function App() {
         counts[id] = 0;
         continue;
       }
-      counts[id] = computeBuildingArrears(db.buildings[id], activeMonth, db.settings).alertCount;
+      counts[id] = portfolioAlertCounts[id] || 0;
     }
     return counts;
-  }, [allowedBuildingIds, db.buildings, activeMonth, db.settings]);
+  }, [allowedBuildingIds, portfolioAlertCounts]);
 
   const selectedAlerts = alertCounts[effectiveBuildingId] || 0;
   const totalAlertsAcrossBuildings = useMemo(
@@ -330,15 +352,17 @@ export default function App() {
     if (!store.applyRemoteBuildingSnapshot) return;
 
     const applyRemote = store.applyRemoteBuildingSnapshot;
-    const unsubscribe = subscribeAllBuildingsRealtime(allowedBuildingIds, (buildingId, remoteData) => {
-      if (!allowedBuildingIds.includes(buildingId)) return;
+    // رؤساء العمارات يشتركون في تحديثات كل العمارات في وضع القراءة الإحصائية فقط، مع قفل التعديل على عمارتهم
+    const subscriptionIds: BuildingId[] = isChief ? BUILDING_IDS : allowedBuildingIds;
+    const unsubscribe = subscribeAllBuildingsRealtime(subscriptionIds, (buildingId, remoteData) => {
+      if (!subscriptionIds.includes(buildingId)) return;
       const lockUntil = localMutationLockUntilRef.current[buildingId] || 0;
       if (Date.now() < lockUntil) return;
       applyRemote(buildingId, remoteData);
     });
 
     return () => unsubscribe();
-  }, [isAuthenticated, isOnline, strictRbac, allowedBuildingIds, store.applyRemoteBuildingSnapshot]);
+  }, [isAuthenticated, isOnline, strictRbac, isChief, allowedBuildingIds, store.applyRemoteBuildingSnapshot]);
 
   const handleFirebaseSignIn = useCallback(
     async (
@@ -810,6 +834,10 @@ export default function App() {
                 buildingsList={buildingsList}
                 summaries={summaries}
                 totals={totals}
+                portfolioSummaries={portfolioSummaries}
+                portfolioTotals={portfolioTotals}
+                portfolioAlertCounts={portfolioAlertCounts}
+                allowedBuildingIds={allowedBuildingIds}
                 alertCounts={alertCounts}
                 canViewAllBuildings={effectivePermissions.canViewAllBuildings}
                 onSelectBuilding={(id, goToTab) => {
