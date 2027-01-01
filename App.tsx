@@ -120,7 +120,7 @@ const STRICT_RBAC_BY_EMAIL: Record<string, StrictRbacEntry> = {
     canEdit: true,
     label: "رئيس العمارة 4",
   },
-  "gestionnaireapc3814@gmail.com": {
+  "nouidirlarbi@gmail.com": {
     role: "chief",
     allowedBuildings: [5],
     canEdit: true,
