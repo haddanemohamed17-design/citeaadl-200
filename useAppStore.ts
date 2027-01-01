@@ -107,7 +107,7 @@ export const ACCOUNT_META: Record<AccountId, AccountMeta> = {
     id: "building_5",
     role: "building_head",
     assignedBuildingId: 5,
-    defaultUsername: "gestionnaireapc3814@gmail.com",
+    defaultUsername: "nouidirlarbi@gmail.com",
     labelAr: "رئيس العمارة 5",
     labelFr: "Chef d'immeuble 5",
     labelEn: "Building Head 5",
@@ -166,7 +166,7 @@ export const EMAIL_RBAC_MAP: Record<
     canEdit: true,
     label: "رئيس العمارة 4",
   },
-  "gestionnaireapc3814@gmail.com": {
+  "nouidirlarbi@gmail.com": {
     role: "building_head",
     accountId: "building_5",
     assignedBuildingId: 5,
