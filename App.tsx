@@ -286,6 +286,13 @@ export default function App() {
     [summaries, activeMonth]
   );
 
+  const selectedBuildingSummary = useMemo(
+    () =>
+      summaries.find((s) => s.buildingId === effectiveBuildingId) ??
+      computeBuildingMonthSummary(activeBuilding, activeMonth, db.settings),
+    [summaries, effectiveBuildingId, activeBuilding, activeMonth, db.settings]
+  );
+
   const alertCounts = useMemo(() => {
     const counts = {} as Record<BuildingId, number>;
     for (const id of BUILDING_IDS) {
@@ -453,8 +460,7 @@ export default function App() {
         store.updateApartmentForBuilding(buildingId, aptNumber, patch);
         return;
       }
-      store.selectBuilding(buildingId);
-      store.updateApartment(aptNumber, patch);
+      showToast("تعذّر تحديث حالة الشقة: دالة التحديث المباشر غير متاحة.");
     },
     [
       effectivePermissions.canEditResidents,
@@ -799,9 +805,13 @@ export default function App() {
                 lang={lang}
                 activeMonth={activeMonth}
                 selectedBuildingId={effectiveBuildingId}
+                selectedBuilding={activeBuilding}
+                selectedSummary={selectedBuildingSummary}
+                buildingsList={buildingsList}
                 summaries={summaries}
                 totals={totals}
                 alertCounts={alertCounts}
+                canViewAllBuildings={effectivePermissions.canViewAllBuildings}
                 onSelectBuilding={(id, goToTab) => {
                   if (!allowedBuildingIds.includes(id)) {
                     showToast(`غير مسموح لك بالوصول إلى العمارة ${id}`);
